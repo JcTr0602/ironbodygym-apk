@@ -92,12 +92,20 @@ Map<String, dynamic> payloadInscripcionVentaSuplemento({
       telefono == null ? null : sanitizarTelefono(telefono);
   final carnetLimpio =
       carnet?.replaceAll(RegExp(r'[^0-9]'), '');
+  // 20×20 T3 · S04-123: el nombre también viaja
+  // normalizado en la frontera (recortado y con los
+  // espacios internos colapsados) y el sexo solo si es
+  // un valor completo ('M'/'F') — un '' o un valor
+  // parcial no ensucia la ficha nueva.
+  final nombreLimpio =
+      nombre.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final sexoLimpio = (sexo == 'M' || sexo == 'F') ? sexo : null;
   return {
     'cliente': {
-      'nombre': nombre,
+      'nombre': nombreLimpio,
       if (telLimpio != null && telLimpio.isNotEmpty)
         'telefono': telLimpio,
-      if (sexo != null) 'sexo': sexo,
+      if (sexoLimpio != null) 'sexo': sexoLimpio,
       if (carnetLimpio != null && carnetLimpio.isNotEmpty) 'carnet': carnetLimpio,
     },
     'venta': {

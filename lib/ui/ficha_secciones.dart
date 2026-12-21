@@ -213,7 +213,12 @@ class CabeceraFicha extends StatelessWidget {
       this.periodoPausado = false,
       this.pagadoHastaTexto,
       this.telefonoTexto,
-      this.telefonoEsWa = true,
+      // 20×20 T3 · S03-96: el sello «WhatsApp» NO nace
+      // en true — sin la prueba (el llamador calcula la
+      // longitud wa.me), el contacto se presenta como
+      // «Teléfono»: afirmar WhatsApp sin constar era el
+      // defecto.
+      this.telefonoEsWa = false,
       this.onTelefonoTap,
       this.esMenor = false});
 

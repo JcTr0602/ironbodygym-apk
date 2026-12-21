@@ -37,7 +37,11 @@ import 'componentes.dart';
 /// MEDIA, reintroducido al extraer el componente).
 /// Devuelve el texto tecleado o null al cancelar.
 class _DialogoTelefono extends StatefulWidget {
-  const _DialogoTelefono();
+  const _DialogoTelefono(
+      {required this.clienteId, required this.nombreCliente});
+  final int clienteId;
+  // 20×20 T3 · S04-48: el diálogo nombra al cliente.
+  final String nombreCliente;
 
   @override
   State<_DialogoTelefono> createState() =>
@@ -47,6 +51,13 @@ class _DialogoTelefono extends StatefulWidget {
 class _DialogoTelefonoState extends State<_DialogoTelefono> {
   final _ctrl = TextEditingController();
   String? _error;
+  // 20×20 T3 · S04-49: el guardado ocurre DENTRO del
+  // diálogo — mientras guarda, el diálogo sigue abierto
+  // e inerte; si falla, el error se pinta dentro y lo
+  // tecleado NO se pierde (antes el diálogo cerraba
+  // primero y la transacción corría con el fondo ya
+  // interactivo).
+  bool _guardando = false;
 
   @override
   void dispose() {
@@ -59,7 +70,7 @@ class _DialogoTelefonoState extends State<_DialogoTelefono> {
   /// junto al campo y lo tecleado NO se pierde (antes el
   /// diálogo cerraba primero y el aviso caía fuera, en la
   /// pantalla de fondo, con el texto ya descartado).
-  void _guardar() {
+  Future<void> _guardar() async {
     // P-GES-35: un solo punto de normalización (telefonoCanonico).
     final tel = telefonoCanonico(_ctrl.text) ?? '';
     if (!validarTelefono(tel)) {
@@ -67,7 +78,21 @@ class _DialogoTelefonoState extends State<_DialogoTelefono> {
           'Teléfono inválido: 8 dígitos, empieza con 5 o 6.');
       return;
     }
-    Navigator.pop(context, _ctrl.text);
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    final fallo = await guardarTelefonoCliente(
+        clienteId: widget.clienteId, tel: tel);
+    if (!mounted) return;
+    if (fallo != null) {
+      setState(() {
+        _guardando = false;
+        _error = fallo;
+      });
+      return;
+    }
+    Navigator.pop(context, tel);
   }
 
   @override
@@ -80,11 +105,15 @@ class _DialogoTelefonoState extends State<_DialogoTelefono> {
     // el visor de foto ampliada es un visor, no un
     // formulario.)
     return DialogoApp(
-      titulo: 'Agregar teléfono',
+      // S04-48: el diálogo nombra al cliente.
+      titulo: widget.nombreCliente.isEmpty
+          ? 'Agregar teléfono'
+          : 'Agregar teléfono a ${widget.nombreCliente}',
       iconoTitulo: Icons.phone_rounded,
       contenido: TextField(
         controller: _ctrl,
         autofocus: true,
+        enabled: !_guardando,
         keyboardType: TextInputType.phone,
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _guardar(),
@@ -107,17 +136,65 @@ class _DialogoTelefonoState extends State<_DialogoTelefono> {
       acciones: [
         BotonSecundario(
           texto: 'Cancelar',
-          onPressed: () => Navigator.pop(context),
+          onPressed:
+              _guardando ? null : () => Navigator.pop(context),
           expandido: false,
         ),
         BotonPrimario(
-          texto: 'Guardar',
-          onPressed: _guardar,
+          texto: _guardando ? 'Guardando…' : 'Guardar',
+          onPressed: _guardando ? null : _guardar,
           expandido: false,
         ),
       ],
     );
   }
+}
+
+/// Guarda el teléfono de un cliente (espejo + op
+/// editar_cliente en UNA transacción). Devuelve null si
+/// quedó guardado, o el mensaje de fallo listo para
+/// pintar. Sin UI: lo consume el diálogo (S04-49) para
+/// guardar sin cerrar.
+Future<String?> guardarTelefonoCliente({
+  required int clienteId,
+  required String tel,
+}) async {
+  // 1.25 Panel 9: la fila previa aporta el «antes» del
+  // registro (aquí normalmente no hay teléfono: queda
+  // registrado como agregado, no como cambio).
+  final previas =
+      await LocalDb.instance.mirrorPorIds('clientes', [clienteId]);
+  final payloadTel = <String, dynamic>{
+    'cliente_id': clienteId,
+    'telefono': tel,
+  };
+  final antesTel = antesEdicionCliente(
+      previas.isEmpty ? null : previas.first, payloadTel);
+  if (antesTel.isNotEmpty) payloadTel['antes'] = antesTel;
+  // 1.50 (A6d-27): espejo + op en UNA transacción y con
+  // captura — antes updateMirrorTelefono iba suelto y
+  // sin try: si queueOp fallaba, el espejo enseñaba un
+  // teléfono que el servidor nunca recibía, en silencio
+  // (el mismo patrón que A6a-26 cerró en la ficha).
+  try {
+    final locTel = LocalDb.instance;
+    final d = await locTel.db;
+    await d.transaction((txn) async {
+      await locTel.updateMirrorTelefono(clienteId, tel, txn: txn);
+      // Encolar la edición para el servidor.
+      await locTel.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'editar_cliente',
+        payload: payloadTel,
+        txn: txn,
+      );
+    });
+  } catch (e) {
+    AppLog.error('telefono', 'guardar_telefono_fallo', d: '$e');
+    return 'No se pudo guardar el teléfono: '
+        '${mensajeErrorAmable(e)}';
+  }
+  return null;
 }
 
 Future<String?> dialogoAgregarTelefono(
@@ -127,78 +204,31 @@ Future<String?> dialogoAgregarTelefono(
 }) async {
   if (soloDueno && !AuthService().isOwner) return null;
   if (clienteId <= 0) return null;
-  final crudo = await showDialog<String>(
+  // S04-48: el nombre del cliente se resuelve ANTES de
+  // abrir: el diálogo lo nombra y el éxito lo confirma.
+  final previas =
+      await LocalDb.instance.mirrorPorIds('clientes', [clienteId]);
+  final nombreCliente = previas.isEmpty
+      ? ''
+      : '${previas.first['nombre'] ?? ''}'.trim();
+  if (!context.mounted) return null;
+  final tel = await showDialog<String>(
     context: context,
     // 1.50 (B9b-09): formulario de captura — no se cierra
     // tocando fuera perdiendo lo tecleado; se sale por
     // Cancelar.
     barrierDismissible: false,
-    builder: (_) => const _DialogoTelefono(),
+    builder: (_) => _DialogoTelefono(
+        clienteId: clienteId, nombreCliente: nombreCliente),
   );
-  if (crudo == null || !context.mounted) return null;
-  {
-    // Yunque B (YB-CLI-11): se guarda el teléfono SANITIZADO
-    // (8 dígitos limpios), no el texto crudo — la validación
-    // limpia solo para comprobar. La regla de la casa se
-    // aplica aquí, al guardar. (Yunque 2.34, D-6: el campo ya
-    // no trunca a 8 — truncaba el pegado con prefijo 53 a un
-    // número distinto pero válido.)
-    // P-GES-35: un solo punto de normalización (telefonoCanonico).
-    final tel = telefonoCanonico(crudo) ?? '';
-    if (!validarTelefono(tel)) {
-      if (context.mounted) {
-        mostrarSnack(context,
-            'Teléfono inválido: 8 dígitos, empieza con 5 o 6.',
-            significado: SignificadoChip.alerta);
-      }
-      return null;
-    }
-    // 1.25 Panel 9: la fila previa aporta el «antes» del
-    // registro (aquí normalmente no hay teléfono: queda
-    // registrado como agregado, no como cambio).
-    final previas =
-        await LocalDb.instance.mirrorPorIds('clientes', [clienteId]);
-    final payloadTel = <String, dynamic>{
-      'cliente_id': clienteId,
-      'telefono': tel,
-    };
-    final antesTel = antesEdicionCliente(
-        previas.isEmpty ? null : previas.first, payloadTel);
-    if (antesTel.isNotEmpty) payloadTel['antes'] = antesTel;
-    // 1.50 (A6d-27): espejo + op en UNA transacción y con
-    // captura — antes updateMirrorTelefono iba suelto y
-    // sin try: si queueOp fallaba, el espejo enseñaba un
-    // teléfono que el servidor nunca recibía, en silencio
-    // (el mismo patrón que A6a-26 cerró en la ficha).
-    try {
-      final locTel = LocalDb.instance;
-      final d = await locTel.db;
-      await d.transaction((txn) async {
-        await locTel
-            .updateMirrorTelefono(clienteId, tel, txn: txn);
-        // Encolar la edición para el servidor.
-        await locTel.queueOp(
-          opUuid: const Uuid().v4(),
-          tipo: 'editar_cliente',
-          payload: payloadTel,
-          txn: txn,
-        );
-      });
-    } catch (e) {
-      AppLog.error('telefono', 'guardar_telefono_fallo', d: '$e');
-      if (context.mounted) {
-        mostrarSnack(context,
-            'No se pudo guardar el teléfono: '
-            '${mensajeErrorAmable(e)}',
-            significado: SignificadoChip.error);
-      }
-      return null;
-    }
-    unawaited(SyncEngine.instance.push());
-    if (context.mounted) {
-      mostrarSnack(context, 'Teléfono guardado.',
-          significado: SignificadoChip.exito);
-    }
-    return tel;
-  }
+  if (tel == null || !context.mounted) return null;
+  // El guardado ya ocurrió DENTRO del diálogo (S04-49):
+  // aquí solo queda empujar y confirmar a quién y qué
+  // número se guardó (S04-48).
+  unawaited(SyncEngine.instance.push());
+  mostrarSnack(context,
+      'Teléfono $tel guardado'
+      '${nombreCliente.isNotEmpty ? ' para $nombreCliente' : ''}.',
+      significado: SignificadoChip.exito);
+  return tel;
 }

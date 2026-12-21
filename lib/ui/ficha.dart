@@ -3128,6 +3128,11 @@ class _FichaScreenState extends State<FichaScreen> {
         telefonoInicial: telefonoInicial,
         alCopiar: () => mostrarSnack(context, 'Mensaje copiado'),
         alAbrir: (telCrudo) => _abrirWhatsAppRegalo(telCrudo, mensaje),
+        // S03-88: las salidas tarjeta/copiado también
+        // guardan el teléfono corregido del campo.
+        alGuardarTelefono: (telCrudo) async {
+          await _guardarTelefonoRegalo(telCrudo);
+        },
         // CAMPO-G17: la felicitación también puede salir con
         // su tarjeta póster (imagen + este mismo texto).
         conTarjeta: true,
@@ -3143,13 +3148,18 @@ class _FichaScreenState extends State<FichaScreen> {
     }
   }
 
-  /// Abre WhatsApp con el mensaje del regalo al número tecleado
-  /// en el diálogo. Devuelve false si el número no es válido (el
-  /// diálogo enseña el aviso y se queda abierto); true si abrió.
-  Future<bool> _abrirWhatsAppRegalo(String telCrudo, String mensaje) async {
+  /// Guarda en la ficha el teléfono tecleado en el diálogo
+  /// del regalo si cambió y hay permiso. Devuelve el
+  /// teléfono normalizado (10 dígitos wa.me) o '' si no
+  /// es válido.
+  /// 20×20 T3 · S03-88: la persistencia vive fuera de
+  /// «Abrir WhatsApp» — las salidas «tarjeta» y «copiado»
+  /// también la consumen, y el teléfono corregido en el
+  /// campo ya no se descarta al salir por ellas.
+  Future<String> _guardarTelefonoRegalo(String telCrudo) async {
     final c = _c;
     final tel = _normalizarTelefono(telCrudo);
-    if (tel.isEmpty) return false;
+    if (tel.isEmpty) return '';
     // Guardar el teléfono en la ficha si cambió (Argón spec 4).
     // Veredicto de Argón: guardar SIEMPRE los 8 dígitos (sin el
     // 53), porque validarTelefono() en el resto de la app exige
@@ -3198,6 +3208,18 @@ class _FichaScreenState extends State<FichaScreen> {
       }
       unawaited(SyncEngine.instance.push());
     }
+    return tel;
+  }
+
+  /// Abre WhatsApp con el mensaje del regalo al número
+  /// tecleado en el diálogo (guardándolo antes si
+  /// cambió, vía [_guardarTelefonoRegalo]). Devuelve
+  /// false si el número no es válido (el diálogo enseña
+  /// el aviso y se queda abierto); true si abrió.
+  Future<bool> _abrirWhatsAppRegalo(
+      String telCrudo, String mensaje) async {
+    final tel = await _guardarTelefonoRegalo(telCrudo);
+    if (tel.isEmpty) return false;
     final url =
         Uri.parse('https://wa.me/$tel?text=${Uri.encodeComponent(mensaje)}');
     // 1.36 H-B1 (136-320): si WhatsApp no abre, no se
@@ -3403,12 +3425,27 @@ class _FichaScreenState extends State<FichaScreen> {
     final nuevoNombre = datos.nombre.trim();
     final nuevoTel = tel.isEmpty ? null : tel;
     final nuevoCar = car.isEmpty ? null : car;
+    // 20×20 T3 · S03-28: VACIAR un teléfono/carnet que
+    // tenía valor NO se convierte en un null fingido:
+    // payloadBasico omite las claves null (el servidor
+    // nunca recibe el borrado) y el espejo lo perdía
+    // hasta la siguiente bajada, que lo resucitaba. El
+    // vaciado queda sin efecto CLARO: se conserva el
+    // valor y se avisa al guardar (el borrado real de
+    // estos campos no cabe en el contrato de
+    // editar_cliente de hoy).
+    final telVaciado = tel.isEmpty && telEfectivoOrig != null;
+    final carVaciado = car.isEmpty &&
+        ((orig['carnet'] as String?)?.isNotEmpty ?? false);
+    final telFinal = telVaciado ? telEfectivoOrig : nuevoTel;
+    final carFinal =
+        carVaciado ? (orig['carnet'] as String?) : nuevoCar;
     // Si no cambió nada, no encolar. 1.30 FICHA-10: el teléfono
     // se compara contra el EFECTIVO original, no contra la
     // columna `telefono` (ver la nota al abrir el diálogo).
     final huboCambios = nuevoNombre != '${orig['nombre'] ?? ''}' ||
-        nuevoTel != telEfectivoOrig ||
-        nuevoCar != (orig['carnet'] as String?) ||
+        telFinal != telEfectivoOrig ||
+        carFinal != (orig['carnet'] as String?) ||
         sexo != orig['sexo'];
     if (!huboCambios) {
       if (!mounted) return;
@@ -3423,17 +3460,17 @@ class _FichaScreenState extends State<FichaScreen> {
     // distinto —6 contra 11— no es duplicado). El teléfono
     // siempre bloquea. posiblesDuplicados mira solo activos,
     // igual que en inscribir.
-    if (nuevoTel != telEfectivoOrig ||
-        nuevoCar != (orig['carnet'] as String?)) {
+    if (telFinal != telEfectivoOrig ||
+        carFinal != (orig['carnet'] as String?)) {
       final dups = await posiblesDuplicados(
         nombre: nuevoNombre,
-        telefono: nuevoTel,
-        carnet: nuevoCar,
+        telefono: telFinal,
+        carnet: carFinal,
       );
       final carnetDigitos =
-          (nuevoCar ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+          (carFinal ?? '').replaceAll(RegExp(r'[^0-9]'), '');
       final telDigitos =
-          (nuevoTel ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+          (telFinal ?? '').replaceAll(RegExp(r'[^0-9]'), '');
       // Panel Luna sobre #7B-3: el bloqueo se decide por los datos
       // crudos (motivoBloqueoEdicion), no por el motivo único de
       // posiblesDuplicados, que prioriza carnet y enmascaraba el
@@ -3458,15 +3495,15 @@ class _FichaScreenState extends State<FichaScreen> {
     // usa de verdad no cambia aunque el diálogo confirme.
     final movilEfectivoWa =
         normalizarTelefonoWaMe('${orig['movil'] ?? ''}');
-    final editaMovil = nuevoTel != null &&
+    final editaMovil = telFinal != null &&
         movilEfectivoWa.isNotEmpty &&
         telefonoEfectivoWa(orig) == movilEfectivoWa;
     final payload = payloadBasico(
       clienteId: widget.clienteId,
       nombre: nuevoNombre,
-      telefono: nuevoTel,
-      movil: editaMovil ? nuevoTel : null,
-      carnet: nuevoCar,
+      telefono: telFinal,
+      movil: editaMovil ? telFinal : null,
+      carnet: carFinal,
       sexo: sexo,
     );
     // 1.25 Panel 9: foto «antes» de los campos que cambian,
@@ -3487,12 +3524,12 @@ class _FichaScreenState extends State<FichaScreen> {
       );
       await locEd.updateMirrorBasico(widget.clienteId, {
         'nombre': nuevoNombre,
-        'telefono': nuevoTel,
+        'telefono': telFinal,
         // G#5 (Hy4): el espejo también: si el efectivo vive
         // en `movil`, ahí es donde el lector lo seguirá
         // buscando tras la edición.
-        if (editaMovil) 'movil': nuevoTel,
-        'carnet': nuevoCar,
+        if (editaMovil) 'movil': telFinal,
+        'carnet': carFinal,
         'sexo': sexo,
       }, txn: txn);
     });
@@ -3504,6 +3541,20 @@ class _FichaScreenState extends State<FichaScreen> {
     mostrarSnack(context, 'Cambios guardados', significado: SignificadoChip.exito);
     _cargar();
     SyncEngine.instance.push();
+    // S03-28: si se intentó vaciar teléfono o carnet,
+    // el aviso de que ese vaciado no se aplicó va en
+    // diálogo, no en silencio.
+    if ((telVaciado || carVaciado) && mounted) {
+      await DialogoApp.confirmar(context,
+          titulo: 'Un campo no se vació',
+          mensaje: 'Vaciar '
+              '${telVaciado && carVaciado ? 'el teléfono y el carnet' : telVaciado ? 'el teléfono' : 'el carnet'} '
+              'no se puede guardar desde la edición: el '
+              'valor anterior se mantiene. El resto de los '
+              'cambios sí se guardó.',
+          aceptar: 'Entendido',
+          cancelar: null);
+    }
   }
 
   /// v1.10.0 (Bloque 2, Argón ajuste 4): datos SENSIBLES, solo dueño.
@@ -3624,9 +3675,8 @@ class _FichaScreenState extends State<FichaScreen> {
                       content: const Text(
                           'El cliente quedará SIN fecha de pago, '
                           'como si no hubiera pagado. El borrado '
-                          'se guarda y se sincroniza al '
-                          'confirmar aquí mismo, sin esperar al '
-                          'Guardar de fuera. Esto no se puede '
+                          'se aplica con el Guardar de este '
+                          'diálogo, no antes. Esto no se puede '
                           'deshacer desde aquí.'),
                       actions: [
                         TextButton(
@@ -3641,8 +3691,14 @@ class _FichaScreenState extends State<FichaScreen> {
                     ),
                   );
                   if (confirma != true) return;
+                  // 20×20 T3 · S03-31: el borrado solo MARCA
+                  // la fecha como vacía en el diálogo — se
+                  // aplica y sincroniza con el «Guardar» de
+                  // fuera, como cualquier otro cambio de
+                  // esta hoja (antes salía con true al
+                  // instante y el null se aplicaba fuera del
+                  // Guardar).
                   setS(() => pagadoHasta = null);
-                  if (ctx.mounted) Navigator.pop(ctx, true);
                 },
                 // 1.48 (F2A-03): un solo verbo para la misma
                 // operación — «Borrar fecha» en la entrada y
@@ -8118,12 +8174,18 @@ class _DialogoWhatsAppRegalo extends StatefulWidget {
     required this.telefonoInicial,
     required this.alCopiar,
     required this.alAbrir,
+    this.alGuardarTelefono,
     this.conTarjeta = false,
   });
   final String mensaje;
   final String telefonoInicial;
   final VoidCallback alCopiar;
   final Future<bool> Function(String telCrudo) alAbrir;
+
+  /// 20×20 T3 · S03-88: guardar el teléfono corregido
+  /// del campo al salir por «tarjeta» o «copiado»
+  /// (antes solo lo consumía «Abrir WhatsApp»).
+  final Future<void> Function(String telCrudo)? alGuardarTelefono;
 
   /// CAMPO-G17: ofrecer «Enviar con tarjeta 🎂» — la
   /// felicitación CON su tarjeta póster (imagen + el
@@ -8141,6 +8203,10 @@ class _DialogoWhatsAppRegalo extends StatefulWidget {
 
 class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
   late final TextEditingController _telCtrl;
+  // 20×20 T3 · S03-87: el error de teléfono vive EN el
+  // campo (persistente hasta corregir), no en un snack
+  // que se va.
+  String? _errorTel;
 
   @override
   void initState() {
@@ -8173,10 +8239,25 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
             TextField(
               controller: _telCtrl,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
+              // S03-87: el campo filtra a dígitos y topa
+              // a 8 (el número local; el +53 es prefijo
+              // visual), como el resto de capturas de
+              // teléfono de la app.
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly
+              ],
+              maxLength: 8,
+              onChanged: (_) {
+                if (_errorTel != null) {
+                  setState(() => _errorTel = null);
+                }
+              },
+              decoration: InputDecoration(
                 labelText: 'Teléfono',
                 hintText: 'Ej. 58123456',
                 prefixText: '+53 ',
+                errorText: _errorTel,
+                counterText: '',
               ),
             ),
             // CAMPO-G17: la vía con imagen. La tarjeta se
@@ -8191,8 +8272,16 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
               BotonSecundario(
                 texto: 'Enviar con tarjeta 🎂',
                 icono: Icons.image_rounded,
-                onPressed: () =>
-                    Navigator.of(context).pop('tarjeta'),
+                // S03-88: antes de salir por tarjeta, el
+                // teléfono corregido del campo se guarda
+                // igual que por «Abrir WhatsApp».
+                accion: () async {
+                  await widget.alGuardarTelefono
+                      ?.call(_telCtrl.text);
+                  if (context.mounted) {
+                    Navigator.of(context).pop('tarjeta');
+                  }
+                },
               ),
             ],
           ],
@@ -8200,9 +8289,14 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
       ),
       acciones: [
         TextButton(
-          onPressed: () {
+          onPressed: () async {
             Clipboard.setData(ClipboardData(text: widget.mensaje));
-            Navigator.of(context).pop('copiado');
+            // S03-88: copiar tampoco descarta el
+            // teléfono corregido del campo.
+            await widget.alGuardarTelefono?.call(_telCtrl.text);
+            if (context.mounted) {
+              Navigator.of(context).pop('copiado');
+            }
             widget.alCopiar();
           },
           child: const Text('Copiar mensaje'),
@@ -8216,10 +8310,10 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
           accion: () async {
             final ok = await widget.alAbrir(_telCtrl.text);
             if (!ok) {
+              // S03-87: el error queda EN el campo.
               if (context.mounted) {
-                mostrarSnack(context,
-                    'Teléfono inválido: 8 dígitos empezando con 5 o 6',
-                    significado: SignificadoChip.alerta);
+                setState(() => _errorTel =
+                    'Teléfono inválido: 8 dígitos empezando con 5 o 6');
               }
               return;
             }

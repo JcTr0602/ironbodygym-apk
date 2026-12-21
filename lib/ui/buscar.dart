@@ -118,8 +118,14 @@ String conteoHojaBuscar(bool busco, int n) => busco ? '$n' : '…';
 
 /// 1.50 (B4a-04): destino del pre-llenado de Inscribir
 /// desde el vacío de Buscar: una consulta de solo dígitos
-/// (≥7, con espacios/guiones) es un teléfono; el resto, un
+/// es un teléfono SOLO si puede serlo; el resto, un
 /// nombre. PURO.
+/// 20×20 T3 · S02-02: antes bastaban ≥7 dígitos para
+/// llamarlo teléfono — un carnet de 11 (o un fragmento
+/// de 7) se prellenaba como teléfono y el alta nacía
+/// con el dato en el campo equivocado. Ahora manda la
+/// vara de la casa: sanitizarTelefono (8 dígitos 5/6,
+/// con o sin prefijo 53) o no es teléfono.
 ({String? nombre, String? telefono}) prellenadoInscribirBuscar(
     String consulta) {
   final q = consulta.trim();
@@ -127,8 +133,8 @@ String conteoHojaBuscar(bool busco, int n) => busco ? '$n' : '…';
   final digitos = q.replaceAll(RegExp(r'\D'), '');
   final soloDigitos =
       q.replaceAll(RegExp(r'[\d\s+-]'), '').isEmpty;
-  if (soloDigitos && digitos.length >= 7) {
-    return (nombre: null, telefono: digitos);
+  if (soloDigitos && sanitizarTelefono(digitos) != null) {
+    return (nombre: null, telefono: sanitizarTelefono(digitos));
   }
   return (nombre: q, telefono: null);
 }

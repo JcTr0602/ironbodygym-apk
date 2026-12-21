@@ -106,6 +106,19 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
   @override
   void didUpdateWidget(TarjetaMedidas oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 20×20 T3 · S03-157: si cambia el CLIENTE, las
+    // medidas del anterior se descartan y se carga el
+    // nuevo — antes la tarjeta podía conservar las
+    // medidas del cliente anterior.
+    if (oldWidget.clienteId != widget.clienteId) {
+      setState(() {
+        _medidas = widget.medidasIniciales ?? [];
+        _cargando = widget.medidasIniciales == null;
+        _errorCarga = false;
+      });
+      if (widget.medidasIniciales == null) _cargar();
+      return;
+    }
     // La ficha recargó y trae una foto IGUAL O MÁS NUEVA
     // (nunca más corta: una foto vieja no pisa el registro
     // local recién hecho que esta tarjeta ya recargó).
