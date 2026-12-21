@@ -155,7 +155,10 @@ List<String> lineasDiffTipos(
       else if (textoDiffTipoPago(porIdAntes[t.id]!, t).isNotEmpty)
         '${t.nombre}: ${textoDiffTipoPago(porIdAntes[t.id]!, t)}',
     for (final t in antes)
-      if (!idsDespues.contains(t.id)) 'Se elimina: ${t.nombre}',
+      if (!idsDespues.contains(t.id))
+        // 20×20 T3 · S13-01: la baja dice también monto y
+        // días, igual que el alta — antes solo el nombre.
+        'Se elimina: ${t.nombre} — ${fmtMonto(t.monto)} CUP · ${t.dias} días',
   ];
 }
 
