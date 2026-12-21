@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
+import 'adelantos.dart';
 import 'app_log.dart';
 import 'localdb.dart';
 import 'negocio.dart';
@@ -510,21 +511,40 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
   try {
     final foto = await fotoNominaMes(pref);
     personas = foto.personas;
+      // 20×20 T5 · M08-03: el paso distingue el estado
+      // real — «solo en cola en este teléfono» NO es una
+      // nómina liquidada confirmada, y el cierre no la
+      // pinta como tal.
       final faltanLiquidar = <String>[
       for (final e in personas.entries)
-        if (foto.liquidadas[e.key] != true) e.value.nombre,
+        if (foto.liquidadas[e.key] ==
+            EstadoLiquidacionNomina.noLiquidada)
+          e.value.nombre,
+    ];
+      final pendientesConfirmar = <String>[
+      for (final e in personas.entries)
+        if (foto.liquidadas[e.key] ==
+            EstadoLiquidacionNomina.pendienteSync)
+          e.value.nombre,
     ];
       pasoLiquidaciones = PasoCierreMes(
       id: 'liquidaciones',
       titulo: 'Nóminas liquidadas',
       detalle: personas.isEmpty
           ? 'Sin datos de entrenadores para este mes.'
-          : faltanLiquidar.isEmpty
-              ? 'Todos los entrenadores tienen su nómina de '
-                  'este mes liquidada.'
+          : faltanLiquidar.isNotEmpty
               // 1.36 H-B3 (136-815): nombres acotados.
-              : 'Falta liquidar a: ${resumenNombres(faltanLiquidar)}.',
-      verificado: personas.isNotEmpty && faltanLiquidar.isEmpty,
+              ? 'Falta liquidar a: ${resumenNombres(faltanLiquidar)}.'
+              : pendientesConfirmar.isNotEmpty
+                  ? 'La liquidación de '
+                      '${resumenNombres(pendientesConfirmar)} solo '
+                      'consta en este teléfono: falta que se '
+                      'confirme al sincronizar.'
+                  : 'Todos los entrenadores tienen su nómina de '
+                      'este mes liquidada y confirmada.',
+      verificado: personas.isNotEmpty &&
+          faltanLiquidar.isEmpty &&
+          pendientesConfirmar.isEmpty,
       esManual: false,
       bloqueos: [
         // 20×20 T5 · M09 D-03: sin personas, el paso no es
@@ -534,6 +554,9 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
         if (personas.isEmpty)
           'Sin datos de entrenadores para este mes: no se puede comprobar',
         for (final n in faltanLiquidar) 'Falta liquidar a $n',
+        for (final n in pendientesConfirmar)
+          '$n: liquidación solo marcada en este teléfono '
+              '(pendiente de sincronizar)',
       ],
       noVerificable: personas.isEmpty,
       // corr139-dinero nº67 (G5-03): el paso lleva a Nómina,

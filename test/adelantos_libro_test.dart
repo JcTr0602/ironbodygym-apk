@@ -84,14 +84,13 @@ void main() {
     expect(oct.aPagar, 0);
   });
 
-  test('sin nada: solo aparece el mes en curso, en cero', () {
+  test('sin nada: el libro queda vacío (el mes en cero no se fuerza)', () {
     final libro = libroAdelantos(
       eventos: const [],
       brutoPorMes: const {},
       comisionesPorMes: const {},
       hastaMes: '2026-10',
     );
-    expect(libro.length, 1);
-    expect(libro.single.neto, 0);
+    expect(libro, isEmpty);
   });
 }

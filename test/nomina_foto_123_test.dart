@@ -12,9 +12,9 @@ void main() {
         const {},
     Map<String, ({int dosis, double total})> comision = const {},
     Map<String, MesLibroAdelantos> libro = const {},
-    Map<String, bool> liquidadas = const {
-      'duany': false,
-      'gabriel': false,
+    Map<String, EstadoLiquidacionNomina> liquidadas = const {
+      'duany': EstadoLiquidacionNomina.noLiquidada,
+      'gabriel': EstadoLiquidacionNomina.noLiquidada,
     },
   }) =>
       (
@@ -129,7 +129,9 @@ void main() {
         'duany': (id: 'd', telegramId: 1, nombre: 'Duany'),
         'gabriel': (id: 'g', telegramId: 2, nombre: 'Gabriel'),
       },
-      liquidadas: const {'duany': false},
+      liquidadas: const {
+        'duany': EstadoLiquidacionNomina.noLiquidada
+      },
     );
     expect(netoTotalDueno(f, clientesPagados: 40, bonos: const []),
         isNull);
@@ -141,7 +143,10 @@ void main() {
         'duany': (id: 'd', telegramId: 1, nombre: 'Duany'),
         'gabriel': (id: 'g', telegramId: 2, nombre: 'Gabriel'),
       },
-      liquidadas: const {'duany': true, 'gabriel': false},
+      liquidadas: const {
+        'duany': EstadoLiquidacionNomina.confirmada,
+        'gabriel': EstadoLiquidacionNomina.noLiquidada,
+      },
     );
     // Solo Gabriel pendiente: 6000.
     expect(netoTotalDueno(f, clientesPagados: 40, bonos: const []),
@@ -155,7 +160,10 @@ void main() {
         'duany': (id: 'd', telegramId: 1, nombre: 'Duany'),
         'gabriel': (id: 'g', telegramId: 2, nombre: 'Gabriel'),
       },
-      liquidadas: const {'duany': true, 'gabriel': true},
+      liquidadas: const {
+        'duany': EstadoLiquidacionNomina.confirmada,
+        'gabriel': EstadoLiquidacionNomina.confirmada,
+      },
     );
     expect(netoTotalDueno(f, clientesPagados: 40, bonos: const []),
         0);

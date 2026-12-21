@@ -458,7 +458,12 @@ class _NominaScreenState extends State<NominaScreen> {
       // congeladas al liquidar.
       final fotosLiq = <String, Map<String, dynamic>?>{};
       for (final e in foto.liquidadas.entries) {
-        if (e.value != true) continue;
+        // M08-03: «liquidada» para la foto congelada =
+        // cualquier estado distinto de noLiquidada; el
+        // matiz confirmada/pendienteSync viaja aparte.
+        if (e.value == EstadoLiquidacionNomina.noLiquidada) {
+          continue;
+        }
         final persona = foto.personas[e.key];
         if (persona == null) continue;
         fotosLiq[e.key] =
@@ -468,18 +473,15 @@ class _NominaScreenState extends State<NominaScreen> {
           telegramId: persona.telegramId,
         );
       }
-      // 1.39 (G-A-26): el respaldo real de cada liquidación
-      // (confirmada en el servidor vs solo encolada aquí),
-      // para rotular el chip sin afirmar lo no aplicado.
-      final pendientesSync = <String, bool>{};
-      for (final e in foto.liquidadas.entries) {
-        if (e.value != true) continue;
-        final persona = foto.personas[e.key];
-        if (persona == null) continue;
-        pendientesSync[e.key] = await AdelantosService.instance
-                .estadoLiquidacionNomina(pref, persona.id) ==
-            EstadoLiquidacionNomina.pendienteSync;
-      }
+      // 1.39 (G-A-26) + 20×20 T5 · M08-03: el respaldo real
+      // ya viene clasificado EN la foto; no se relee por
+      // persona (la segunda lectura podía discrepar de la
+      // foto que se está pintando).
+      final pendientesSync = <String, bool>{
+        for (final e in foto.liquidadas.entries)
+          if (e.value != EstadoLiquidacionNomina.noLiquidada)
+            e.key: e.value == EstadoLiquidacionNomina.pendienteSync,
+      };
       // P-GES-31: el conteo de ventas sin subir por persona,
       // con la carga (alimenta el aviso fijo de la tarjeta y
       // no solo el diálogo de liquidar). Un fallo de lectura
@@ -573,7 +575,14 @@ class _NominaScreenState extends State<NominaScreen> {
         _personasAdelantos = foto.personas;
         _libroMes = foto.libroMes;
         _eventosAdelantos = foto.eventosPorEnt;
-        _nominaLiquidadaMes = foto.liquidadas;
+        // M08-03: la UI conserva su vista bool DERIVADA
+        // del estado real de la foto (marcada = confirmada
+        // o solo en cola); el matiz vive en
+        // _nominaPendienteSyncMes, no se pierde.
+        _nominaLiquidadaMes = {
+          for (final e in foto.liquidadas.entries)
+            e.key: e.value != EstadoLiquidacionNomina.noLiquidada,
+        };
         _mesMarcadoCerrado = mesMarcadoCerrado;
         _nominaPendienteSyncMes = pendientesSync;
         _ventasSinSubirMes = ventasSinSubir;
@@ -2710,7 +2719,11 @@ class _NominaScreenState extends State<NominaScreen> {
       // mirada, la escritura la pisaba con una segunda
       // liquidación. La foto fresca y el estado vivo deben
       // decir AMBOS «no liquidada».
-      if (fotoF.liquidadas[ent] == true) {
+      // M08-03: la foto fresca trae el estado; cualquier
+      // estado distinto de noLiquidada bloquea la segunda
+      // liquidación (el estado vivo de abajo manda igual).
+      if (fotoF.liquidadas[ent] !=
+          EstadoLiquidacionNomina.noLiquidada) {
         if (mounted) {
           mostrarSnack(context,
               'La nómina de ${persona.nombre} ya está '

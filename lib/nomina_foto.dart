@@ -48,7 +48,10 @@ typedef FotoNominaMes = ({
   Map<String, ({String id, int? telegramId, String nombre})> personas,
   Map<String, List<Map<String, dynamic>>> eventosPorEnt,
   Map<String, MesLibroAdelantos> libroMes,
-  Map<String, bool> liquidadas,
+  // 20×20 T5 · M08-03: el estado REAL de respaldo, no un
+  // bool que funde «confirmada» con «solo en cola en este
+  // teléfono» (esa distinción es la que rotula la UI).
+  Map<String, EstadoLiquidacionNomina> liquidadas,
   Map<String, Map<String, dynamic>?> confirmaciones,
 });
 
@@ -94,7 +97,12 @@ double? netoTotalDueno(
   final base = clientesPagados * foto.tarifa.toDouble();
   var total = 0.0;
   for (final ent in entrenadoresNominaFijos) {
-    if (foto.liquidadas[ent] == true) continue;
+    // M08-03: confirmada y pendienteSync excluyen del «a
+    // pagar» (en ambos casos ya consta marcada como pagada);
+    // lo que cambia entre ellas es el rótulo, no el neto.
+    if (foto.liquidadas[ent] != EstadoLiquidacionNomina.noLiquidada) {
+      continue;
+    }
     final comision = foto.comisionDosis[ent] ?? (dosis: 0, total: 0.0);
     final libro = foto.libroMes[ent];
     total += NominaCalc.totalVivo(
@@ -508,8 +516,23 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
               NominaCalc.claveEntrenador(
                   '${m['nombre'] ?? ''}');
       if (username != null) {
+        // 20×20 T5 · M08-05: una persona SIN id real no
+        // entra en la foto. Antes entraba en `personas`
+        // pero el bucle de ensamblado la saltaba, así que
+        // su tarjeta nacía en ceros y sin libro, eventos ni
+        // estado: una fila rota pintada como dato. Sin
+        // identidad no hay nómina que armar; el hueco queda
+        // en bitácora y las superficies que exigen la foto
+        // completa (neto del dueño) devuelven «no
+        // comprobado», nunca un cero inventado.
+        final idPersona = m['id']?.toString().trim() ?? '';
+        if (idPersona.isEmpty || idPersona == 'null') {
+          AppLog.error('nomina_foto', 'persona_sin_id',
+              d: 'clave=$username nombre=${m['nombre'] ?? ''}');
+          continue;
+        }
         personasAdelantos[username] = (
-          id: '${m['id'] ?? ''}',
+          id: idPersona,
           // G#11 (Hy4): normalizarTelegramId tolera la
           // forma en TEXTO; el cast `(as num?)` lanzaba
           // antes del tryParse de respaldo y el try del
@@ -528,7 +551,7 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
   } catch (_) {}
   final libroMes = <String, MesLibroAdelantos>{};
   final eventosPorEnt = <String, List<Map<String, dynamic>>>{};
-  final liquidadas = <String, bool>{};
+  final liquidadas = <String, EstadoLiquidacionNomina>{};
   final confirmaciones = <String, Map<String, dynamic>?>{};
   // #6 (Argón nómina): conteo por mes memorizado (antes se
   // recalculaba por entrenador).
@@ -620,8 +643,11 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
     for (final m in libro) {
       if (m.mes == pref) libroMes[e.key] = m;
     }
+    // M08-03: la foto guarda el estado clasificado
+    // (confirmada / solo en cola / no liquidada), no el
+    // bool de nominaLiquidada que los fundía.
     liquidadas[e.key] = await AdelantosService.instance
-        .nominaLiquidada(pref, e.value.id);
+        .estadoLiquidacionNomina(pref, e.value.id);
     confirmaciones[e.key] =
         await AdelantosService.instance.confirmacionNomina(
             pref,

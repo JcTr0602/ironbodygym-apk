@@ -545,8 +545,20 @@ class _AjustesScreenState extends State<AjustesScreen> {
         _swipeDer = swipeDer;
         _swipeIzq = swipeIzq;
         if (tarifaNomina != null) {
-          _tarifaNominaCtrl.text = '$tarifaNomina';
-          _tarifaNominaCargada = '$tarifaNomina';
+          // 20×20 T5 · S13-52: una recarga tras editar OTRO
+          // ajuste no pisa una tarifa tecleada sin guardar.
+          // Solo se adopta el valor leído cuando el campo
+          // está limpio (su texto sigue siendo el último
+          // valor cargado); con cambios locales vivos, el
+          // tecleo del dueño manda y la marca de «cambios
+          // sin guardar» sigue comparando contra lo
+          // persistido.
+          final campoLimpio = _tarifaNominaCtrl.text.trim() ==
+              _tarifaNominaCargada.trim();
+          if (campoLimpio) {
+            _tarifaNominaCtrl.text = '$tarifaNomina';
+            _tarifaNominaCargada = '$tarifaNomina';
+          }
         }
       });
     }
@@ -580,6 +592,53 @@ class _AjustesScreenState extends State<AjustesScreen> {
       if (mounted) setState(() => _guardandoTarifaNomina = false);
       mostrarSnack(context, 'Ingresa una tarifa válida',
           significado: SignificadoChip.alerta);
+      return;
+    }
+    // 20×20 T5 · S13-53: nada de truncar en silencio. La
+    // tarifa vive como entero; un decimal tecleado se
+    // RECHAZA en voz alta (antes 250.9 se guardaba como
+    // 250 sin decirlo).
+    if (tarifa != tarifa.truncateToDouble()) {
+      if (mounted) setState(() => _guardandoTarifaNomina = false);
+      mostrarSnack(context,
+          'La tarifa debe ser un importe entero en CUP, sin '
+          'centavos: revisa el importe antes de guardar.',
+          significado: SignificadoChip.error);
+      return;
+    }
+    final nuevaTarifa = tarifa.toInt();
+    final anteriorTarifa =
+        int.tryParse(_tarifaNominaCargada.trim());
+    if (anteriorTarifa != null && nuevaTarifa == anteriorTarifa) {
+      if (mounted) setState(() => _guardandoTarifaNomina = false);
+      mostrarSnack(context,
+          'La tarifa ya es $nuevaTarifa CUP por cliente: '
+          'no hay cambios que guardar.');
+      return;
+    }
+    // S13-53: el cambio se CONFIRMA nombrando anterior →
+    // nuevo antes de tocar la clave compartida.
+    final confirma = await DialogoApp.confirmar(context,
+        titulo: '¿Cambiar la tarifa de nómina?',
+        mensaje: 'Tarifa anterior: '
+            '${anteriorTarifa == null ? 'sin tarifa guardada' : '$anteriorTarifa CUP'} '
+            'por cliente.\n'
+            'Tarifa nueva: $nuevaTarifa CUP por cliente.\n\n'
+            'La nómina se calcula con la tarifa vigente al '
+            'armar su foto; revisa los dos importes antes de '
+            'guardar.',
+        aceptar: 'Guardar tarifa',
+        icono: Icons.payments_rounded);
+    if (!confirma) {
+      if (mounted) {
+        setState(() => _guardandoTarifaNomina = false);
+      } else {
+        _guardandoTarifaNomina = false;
+      }
+      return;
+    }
+    if (!mounted) {
+      _guardandoTarifaNomina = false;
       return;
     }
     try {

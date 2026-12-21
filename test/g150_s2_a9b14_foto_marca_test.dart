@@ -1,5 +1,6 @@
 // 1.50 A9b-14: la foto de nómina no finge comisiones.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/adelantos.dart';
 import 'package:ironbody_gym/nomina_foto.dart';
 
 FotoNominaMes _foto({required bool calculadas}) => (
@@ -12,7 +13,10 @@ FotoNominaMes _foto({required bool calculadas}) => (
       },
       eventosPorEnt: const {},
       libroMes: const {},
-      liquidadas: const {'duany': false, 'gabriel': false},
+      liquidadas: const {
+        'duany': EstadoLiquidacionNomina.noLiquidada,
+        'gabriel': EstadoLiquidacionNomina.noLiquidada,
+      },
       confirmaciones: const {},
     );
 

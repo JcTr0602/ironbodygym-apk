@@ -113,12 +113,19 @@ List<MesLibroAdelantos> libroAdelantos({
     final bruto = brutoPorMes[mes] ?? 0;
     final comisiones = comisionesPorMes[mes] ?? 0;
     final bonos = bonosPorMes[mes] ?? 0;
+    // 20×20 T5 · M08-04: el mes final NO se fuerza. La
+    // propia doc de esta función manda omitir el mes sin
+    // deuda y sin datos; forzarlo por ser `hastaMes`
+    // pintaba una fila en cero que la casa prohíbe («filas
+    // en cero no aparecen»). Si el mes en curso tiene
+    // datos, deuda o importes, entra por esas causas; si
+    // no, el libro simplemente no lo trae y cada lector
+    // usa su ausencia (nunca un MesLibro inventado).
     if (items.isNotEmpty ||
         bruto != 0 ||
         comisiones != 0 ||
         bonos != 0 ||
-        deuda != 0 ||
-        mes == hastaMes) {
+        deuda != 0) {
       final libro = MesLibroAdelantos(
         mes: mes,
         bruto: bruto,
