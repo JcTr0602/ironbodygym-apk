@@ -3175,6 +3175,18 @@ class _NominaScreenState extends State<NominaScreen> {
         fotoPersonas.isNotEmpty) {
       gaveta = fotoPersonas.keys.first;
     }
+    // 20×20 T5 · S08-32: las gavetas ofrecidas son SOLO
+    // personas con telegramId — sin identificador no hay
+    // gaveta a la que cargar el pendiente, y elegirla
+    // enviaba descuentaA: null en silencio.
+    final entradasConTid = fotoPersonas.entries
+        .where((e) => e.value.telegramId != null)
+        .toList();
+    if (destino == 'caja_turno' &&
+        !entradasConTid.any((e) => e.key == gaveta) &&
+        entradasConTid.isNotEmpty) {
+      gaveta = entradasConTid.first.key;
+    }
     final nombreEntrenador =
         fotoPersonas[entrenadorId]?.nombre ?? 'el entrenador';
     final ok = await showDialog<bool>(
@@ -3208,7 +3220,8 @@ class _NominaScreenState extends State<NominaScreen> {
                     onSelected: (_) =>
                         setLocal(() => destino = 'fondo_dueno'),
                   ),
-                  if (metodo == 'efectivo')
+                  if (metodo == 'efectivo' &&
+                      entradasConTid.isNotEmpty)
                     ChoiceChip(
                       label: const Text('Caja del turno'),
                       selected: destino == 'caja_turno',
@@ -3229,7 +3242,7 @@ class _NominaScreenState extends State<NominaScreen> {
                           : gaveta),
                   tituloPanel: 'Sale de la gaveta de',
                   opciones: [
-                    for (final entry in fotoPersonas.entries)
+                    for (final entry in entradasConTid)
                       OpcionSelector(entry.key, entry.value.nombre),
                   ],
                   alCambiar: (v) =>
@@ -3264,6 +3277,19 @@ class _NominaScreenState extends State<NominaScreen> {
       ),
     );
     if (ok != true) return;
+    // S08-32: con caja del turno, la gaveta elegida debe
+    // tener identificador; si no, no se corrige a ciegas
+    // con un descuentaA vacío.
+    if (destino == 'caja_turno' &&
+        fotoPersonas[gaveta]?.telegramId == null) {
+      if (mounted) {
+        mostrarSnack(context,
+            'Esa gaveta no tiene identificador sincronizado: '
+            'no se puede corregir el origen hacia ella.',
+            significado: SignificadoChip.alerta);
+      }
+      return;
+    }
     try {
       await AdelantosService.instance.corregirOrigen(id,
           nuevoOrigen: destino,
@@ -3323,13 +3349,25 @@ class _NominaScreenState extends State<NominaScreen> {
       // gavetas salen de las personas conocidas de la foto
       // (antes 'duany'/'gabriel' escritos a mano: tercer
       // sitio de la misma lista, F2-14).
+      // 20×20 T5 · S08-36: las gavetas del diálogo son
+      // SOLO personas con telegramId (la gaveta exige el
+      // identificador al guardar: ofrecer a quien no lo
+      // tiene era fabricar un error al final del flujo).
       final gavetas = <({String username, String nombre})>[
         for (final e in fotoPersonas.entries)
-          (username: e.key, nombre: e.value.nombre),
+          if (e.value.telegramId != null)
+            (username: e.key, nombre: e.value.nombre),
       ];
-      if (!gavetas.any((g) => g.username == ent)) {
+      if (!gavetas.any((g) => g.username == ent) &&
+          persona.telegramId != null) {
         gavetas.add((username: ent, nombre: persona.nombre));
       }
+      // La gaveta inicial es una de las ofrecidas: si el
+      // propio entrenador no tiene identificador, nace en
+      // la primera gaveta válida, no fuera de la lista.
+      final gavetaInicialReg = gavetas.any((g) => g.username == ent)
+          ? ent
+          : (gavetas.isNotEmpty ? gavetas.first.username : ent);
       // 1.32 (Fase 3 — Momento 3B): el neto vivo del
       // mes en curso de ESTE entrenador, con la misma
       // fórmula de la foto del cierre (totalVivo contra
@@ -3380,7 +3418,7 @@ class _NominaScreenState extends State<NominaScreen> {
         context: context,
         builder: (ctx) => _DialogoRegistrarAdelanto(
           nombreEntrenador: persona.nombre,
-          gavetaInicial: ent,
+          gavetaInicial: gavetaInicialReg,
           gavetas: gavetas,
           nominaAcumulada: nominaAcumuladaEnt,
           fechaInicial: fechaInicialReg,
@@ -3563,6 +3601,27 @@ String? avisoAdelantoQueExcedeNomina({
       'próximo mes';
 }
 
+/// 20×20 T5 · S08-41: cuánto quedaría de la nómina
+/// acumulada tras el adelanto tecleado. PURO. Antes el
+/// diálogo solo hablaba con EXCESO (el aviso de arriba) y
+/// con un monto válido dentro del acumulado no se veía el
+/// restante: teclear dinero a ciegas sobre la cifra que
+/// quedaría. null = aún no hay monto que restar.
+String? textoRestanteTrasAdelanto({
+  required int monto,
+  required double nominaAcumulada,
+}) {
+  if (monto <= 0) return null;
+  final restante = nominaAcumulada - monto;
+  if (restante >= 0) {
+    return 'Tras este adelanto quedarían '
+        '${fmtMonto(restante)} CUP de la nómina acumulada.';
+  }
+  return 'Tras este adelanto la nómina acumulada quedaría '
+      'en 0 CUP y ${fmtMonto(-restante)} CUP pasarían como '
+      'deuda al próximo mes.';
+}
+
 /// 1.25 T118 (F2-23): diálogo «Registrar adelanto» como
 /// StatefulWidget propio con DialogoApp: posee y dispone sus
 /// controladores, la validación del monto va inline (B6) y la
@@ -3609,7 +3668,16 @@ class _DialogoRegistrarAdelantoState
   late DateTime _fecha = widget.fechaInicial;
   String _metodo = 'efectivo';
   String _origen = 'caja_turno';
-  late String _gaveta = widget.gavetaInicial;
+  // 20×20 T5 · S08-39: la gaveta nace VALIDADA contra las
+  // ofrecidas (una inicial fuera de la lista cae a la
+  // primera válida, no a un valor que el selector no
+  // conoce).
+  late String _gaveta =
+      widget.gavetas.any((g) => g.username == widget.gavetaInicial)
+          ? widget.gavetaInicial
+          : (widget.gavetas.isNotEmpty
+              ? widget.gavetas.first.username
+              : widget.gavetaInicial);
   String? _errorMonto;
   // P-GES-32 (GES-205 B-03): con exceso sobre la nómina
   // acumulada, la nota es obligatoria (el exceso pasa
@@ -3641,6 +3709,12 @@ class _DialogoRegistrarAdelantoState
       nominaAcumulada: widget.nominaAcumulada,
       enMesActual: true,
     );
+    // S08-41: el restante se ve SIEMPRE que hay monto
+    // tecleado, no solo cuando hay exceso.
+    final restanteTxt = textoRestanteTrasAdelanto(
+      monto: int.tryParse(_montoCtrl.text.trim()) ?? 0,
+      nominaAcumulada: widget.nominaAcumulada,
+    );
     return DialogoApp(
       titulo: 'Adelanto a ${widget.nombreEntrenador}',
       iconoTitulo: Icons.payments_rounded,
@@ -3657,6 +3731,10 @@ class _DialogoRegistrarAdelantoState
               '(base + bono + comisión − adelantos − deuda).',
               style: AppTexto.secundario,
             ),
+            if (restanteTxt != null) ...[
+              const SizedBox(height: 4),
+              Text(restanteTxt, style: AppTexto.secundario),
+            ],
             const SizedBox(height: 12),
             // 1.32 (O2F2, Pieza 4): el adelanto se teclea con
             // el pad en modo ENTERO («pesos enteros» de
@@ -3774,8 +3852,10 @@ class _DialogoRegistrarAdelantoState
                   for (final g in widget.gavetas)
                     OpcionSelector(g.username, g.nombre),
                 ],
+                // S08-39: un null del selector conserva la
+                // gaveta actual, no revierte a la inicial.
                 alCambiar: (v) =>
-                    setState(() => _gaveta = v ?? widget.gavetaInicial),
+                    setState(() => _gaveta = v ?? _gaveta),
               ),
               const Text(
                 'Ese dinero ya no estará en su «pendiente a '
@@ -3893,13 +3973,23 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
             (valor: 'duany', etiqueta: 'Duany'),
             (valor: 'gabriel', etiqueta: 'Gabriel'),
           ];
-  late String _entrenador = _destinoValido(widget.entrenadorInicial);
+  // S08-38: nullable — un inicial fuera de los destinos
+  // queda SIN destino hasta que el dueño elija, no cae a
+  // «Ambos» en silencio.
+  late String? _entrenador = _destinoValido(widget.entrenadorInicial);
   // 1.50 A9a-23: token del intento de guardado de ESTA hoja.
   final _tokenIntento = TokenIntentoGuardado();
   bool _guardando = false;
 
-  String _destinoValido(String? v) =>
-      (v != null && _destinos.any((d) => d.valor == v)) ? v : 'ambos';
+  String? _destinoValido(String? v) {
+    // Sin preselección pedida, manda el «Ambos» declarado
+    // de la hoja; un inicial NOMBRADO que ya no está entre
+    // los destinos devuelve null (sin destino), nunca un
+    // «Ambos» inventado.
+    if (v == null) return 'ambos';
+    if (v == 'ambos' || _destinos.any((d) => d.valor == v)) return v;
+    return null;
+  }
 
   /// P-GES-32 (GES-205 A-08): un monto negativo no es un
   /// bono: es un descuento, y la hoja lo titula como tal.
@@ -3961,6 +4051,16 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
       return;
     }
     final entrenador = _entrenador;
+    // S08-38: sin destino válido no se guarda — el dueño
+    // elige; el bono no cae a «Ambos» por la puerta de
+    // atrás.
+    if (entrenador == null) {
+      mostrarSnack(context,
+          'El destino que traía esta hoja ya no está entre '
+          'las personas: elige el destino antes de guardar.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     setState(() => _guardando = true);
     try {
       // 1.50 A9a-23: el intento nace aquí; un reintento
@@ -4010,9 +4110,20 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
               for (final d in _destinos)
                 OpcionSelector(d.valor, d.etiqueta),
             ],
+            // S08-38: un null del selector conserva el
+            // destino actual, no lo revierte a «Ambos».
             alCambiar: (v) =>
-                setState(() => _entrenador = v ?? 'ambos'),
+                setState(() => _entrenador = v ?? _entrenador),
           ),
+          if (_entrenador == null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Sin destino: el que traía la hoja ya no está '
+              'entre las personas. Elige uno para guardar.',
+              style: AppTexto.secundario.copyWith(
+                  color: AppColores.alertaTexto(context)),
+            ),
+          ],
           const SizedBox(height: 8),
           CampoTexto(
             controller: _montoCtrl,

@@ -1003,7 +1003,10 @@ String etiquetaEstadoSolicitud(String estado) => switch (estado) {
       'rechazada' => 'Rechazada',
       'atendida' => 'Atendida',
       'cerrada' => 'Cerrada',
-      _ => 'Pendiente',
+      // 20×20 T5 · M01-07: un estado ausente o desconocido
+      // NO se inventa como «Pendiente» — pendiente es un
+      // dato, no el cajón de lo que no se sabe.
+      _ => 'Sin estado',
     };
 
 /// Solicitud tal como baja por el espejo `solicitudes_adelanto`
@@ -1015,6 +1018,13 @@ class SolicitudAdelanto {
   final String? entrenadorNombre;
   final String? entrenador; // usuario APK (etiqueta)
   final double monto;
+
+  /// 20×20 T5 · M01-07: false si el espejo trajo el monto
+  /// ilegible o ausente. [monto] conserva el 0 histórico
+  /// por compatibilidad de lectura, pero ninguna superficie
+  /// puede presentarlo ni decidir sobre él: manda
+  /// [montoValido].
+  final bool montoLegible;
   final String motivo;
   final String estado; // pendiente | aprobado | rechazado
   final String? creadoEn;
@@ -1078,6 +1088,7 @@ class SolicitudAdelanto {
   const SolicitudAdelanto({
     required this.id,
     required this.monto,
+    this.montoLegible = true,
     required this.motivo,
     required this.estado,
     this.entrenadorTelegramId,
@@ -1110,6 +1121,7 @@ class SolicitudAdelanto {
     return SolicitudAdelanto(
       id: id,
       monto: monto,
+      montoLegible: montoLegible,
       motivo: motivo,
       estado: estado,
       entrenadorTelegramId: entrenadorTelegramId,
@@ -1132,15 +1144,21 @@ class SolicitudAdelanto {
   }
 
   factory SolicitudAdelanto.fromMirror(Map<String, dynamic> m) {
+    // M01-07: monto y estado se leen SIN inventar — un
+    // monto ilegible queda marcado (montoLegible=false, no
+    // un 0 presentable) y un estado ausente queda vacío
+    // (su etiqueta será «Sin estado», no «Pendiente»).
+    final montoLeido = _numTolB3(m['monto']);
     return SolicitudAdelanto(
       id: '${m['id'] ?? ''}',
       entrenadorTelegramId: LocalDb.normalizarTelegramId(
           m['entrenador_telegram_id'] ?? m['telegram_id']),
       entrenadorNombre: _textoTolB3(m['entrenador_nombre']),
       entrenador: _textoTolB3(m['entrenador']),
-      monto: _numTolB3(m['monto']) ?? 0,
+      monto: montoLeido ?? 0,
+      montoLegible: montoLeido != null,
       motivo: '${m['motivo'] ?? ''}',
-      estado: '${m['estado'] ?? 'pendiente'}',
+      estado: _textoTolB3(m['estado']) ?? '',
       creadoEn: _textoTolB3(m['creado_en']),
       resueltoEn: _textoTolB3(m['resuelto_en']),
       resueltoPor: m['resuelto_por'] != null
@@ -1187,6 +1205,11 @@ class SolicitudAdelanto {
       };
 
   bool get pendiente => estado == 'pendiente';
+
+  /// M01-07: el monto solo manda si se leyó de verdad y
+  /// es positivo — un monto ilegible (0 de compatibilidad)
+  /// no es decidible ni presentable como cifra.
+  bool get montoValido => montoLegible && monto > 0;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -1445,6 +1468,21 @@ String destinoEfectivoF3(
   return destino;
 }
 
+/// 20×20 T5 · M01-09: ¿el destino que viajará es FORZADO
+/// (distinto del elegido)? PURO. El forzado nunca es
+/// silencioso: quien aprueba lo ve nombrado antes de
+/// encolar y en el acuse posterior.
+bool destinoFueForzadoF3(
+        {required String metodo, required String destino}) =>
+    destinoEfectivoF3(metodo: metodo, destino: destino) != destino;
+
+/// 20×20 T5 · M01-08: desenlace TIPADO de pedir un
+/// adelanto. Antes `pedir` descartaba la segunda solicitud
+/// idéntica con un `return` mudo y la UI anunciaba
+/// «Solicitud guardada» sobre un descarte: ahora el
+/// llamador sabe si se encoló o si ya vivía una igual.
+enum ResultadoPedirAdelanto { encolada, duplicada }
+
 class SolicitudesAdelantoService {
   SolicitudesAdelantoService._();
   static final SolicitudesAdelantoService instance =
@@ -1456,12 +1494,22 @@ class SolicitudesAdelantoService {
   /// La pantalla lo avisa con reintento (sin error total).
   bool pendientesLocalesNoLeidos = false;
 
+  /// 20×20 T5 · M01-10: la última llamada a
+  /// [todasParaDueno] no pudo leer las ops de resolución:
+  /// la lista devuelta es el espejo SIN overlay (una
+  /// decisión ya encolada puede no verse y una rechazada
+  /// por el servidor puede no reaparecer). La pantalla lo
+  /// avisa; antes el catch mudo devolvía el espejo pelado
+  /// como si fuera la foto completa.
+  bool resolucionesNoLeidas = false;
+
   /// Pedir un adelanto (entrenador). NUNCA escribe en `adelantos`:
   /// la solicitud vive en su espejo hasta que el dueño la resuelva.
   /// Payload del contrato (59f2ffd): {monto: int > 0, motivo} —
   /// la identidad la pone el servidor desde la sesión; cualquier
   /// campo de entrenador en el payload sería solo una etiqueta.
-  Future<void> pedir({required double monto, required String motivo}) async {
+  Future<ResultadoPedirAdelanto> pedir(
+      {required double monto, required String motivo}) async {
     if (monto <= 0) throw Exception('El monto debe ser mayor que 0');
     if (monto.truncateToDouble() != monto) {
       throw Exception('El monto debe ser en pesos enteros');
@@ -1544,7 +1592,10 @@ class SolicitudesAdelantoService {
         );
       }
     }
-    if (duplicada) return;
+    // M01-08: el descarte por duplicada se DEVUELVE, no
+    // se traga — la UI avisa «ya pediste este mismo
+    // adelanto» en vez de anunciar un guardado falso.
+    if (duplicada) return ResultadoPedirAdelanto.duplicada;
     // 1.30 (Oleada 2): el pedido sale ya (patrón H-03 de
     // rellenos): sin empujón esperaba al próximo ciclo del
     // motor y la ventana invitaba a repetirlo. Un fallo del
@@ -1552,6 +1603,7 @@ class SolicitudesAdelantoService {
     // motor la reintenta en su ciclo).
     unawaited(SyncEngine.instance.push().then((_) {},
         onError: (_) {}));
+    return ResultadoPedirAdelanto.encolada;
   }
 
   Future<List<SolicitudAdelanto>> _todas() async {
@@ -1670,13 +1722,24 @@ class SolicitudesAdelantoService {
   /// el espejo manda y la cola solo ANOTA — una decisión
   /// encolada se ve como encolada, no como hecho.
   Future<List<SolicitudAdelanto>> todasParaDueno() async {
+    resolucionesNoLeidas = false;
     final espejo = await _todas();
     List<Map<String, dynamic>> ops = [];
     try {
       ops = await LocalDb.instance.opsDeTipo(
           kTipoOpResolverSolicitudAdelanto,
           estados: const ['pendiente', 'enviada', 'error', 'rechazada']);
-    } catch (_) {}
+    } catch (e) {
+      // M01-10: el fallo NO se traga — la lista sale sin
+      // overlay, pero la bandera y la señal persistente lo
+      // dicen (como mias() con sus pendientes locales).
+      resolucionesNoLeidas = true;
+      debugPrint('[adelantos] resoluciones no leídas: $e');
+      unawaited(LocalDb.instance
+          .setMeta('diag_resoluciones_no_leidas_adelanto',
+              isoHabana(ahoraHabana()))
+          .catchError((_) {}));
+    }
     if (ops.isEmpty) return espejo;
     return solicitudesConResoluciones(
         espejo: espejo, opsResolucion: ops);

@@ -48,6 +48,10 @@ class _SolicitudesAdelantoScreenState
   String? _solicitudActuandoId;
   bool get _actuando => _solicitudActuandoId != null;
   List<SolicitudAdelanto> _lista = [];
+  // 20×20 T5 · M01-10: la última carga no pudo leer las
+  // ops de resolución — la lista es el espejo SIN overlay
+  // y la pantalla lo avisa (no es la foto completa).
+  bool _resolucionesNoLeidas = false;
   // 1.50 (A9f-19): ids ya decididos EN ESTA PANTALLA. La
   // fila se desactiva por el overlay que trae la recarga;
   // si la recarga silenciosa tras decidir FALLA, la lista
@@ -99,6 +103,8 @@ class _SolicitudesAdelantoScreenState
       if (!mounted || seq != _cargaSeq) return;
       setState(() {
         _lista = lista;
+        _resolucionesNoLeidas =
+            SolicitudesAdelantoService.instance.resolucionesNoLeidas;
         _errorCarga = null;
         _cargando = false;
       });
@@ -120,6 +126,29 @@ class _SolicitudesAdelantoScreenState
     if (!mounted) return;
     mostrarSnack(context, texto);
   }
+
+  /// 20×20 T5 · S08-105 + M01-07: «accionable» es UN solo
+  /// predicado para la cabecera, las secciones y el tinte:
+  /// pendiente, con nombre, con monto LEÍDO y válido, y
+  /// sin decisión viva en la cola. Una pendiente no
+  /// accionable (sin nombre, sin monto legible o ya
+  /// decidida en este teléfono) no se pinta como «Por
+  /// decidir» ni con el tinte de alerta.
+  bool _esAccionable(SolicitudAdelanto s) {
+    final nombreCrudo =
+        (s.entrenadorNombre ?? s.entrenador)?.trim() ?? '';
+    if (!s.pendiente || nombreCrudo.isEmpty || !s.montoValido) {
+      return false;
+    }
+    final overlay = s.estadoOpResolucion ??
+        (_idsDecididasLocal.contains(s.id) ? 'encolada' : null);
+    return overlay != 'encolada' && overlay != 'error';
+  }
+
+  /// M01-07: el importe solo se pinta si se leyó de
+  /// verdad; un monto ilegible no se presenta como 0 CUP.
+  String _montoTxt(SolicitudAdelanto s) =>
+      s.montoLegible ? '${fmtMonto(s.monto)} CUP' : 'importe sin leer';
 
   /// Diálogo de aprobación con el selector de destino OBLIGATORIO
   /// antes de confirmar (el dueño ve qué significa cada destino).
@@ -176,7 +205,11 @@ class _SolicitudesAdelantoScreenState
       // P-GES-87: el acuse nombra persona, importe, MÉTODO y
       // destino: el método queda registrado en la op y en la
       // fila, no solo en el aire.
-      _snack('Adelanto aprobado para '
+      // M01-09: si el destino elegido fue forzado por el
+      // método, el acuse lo NOMBRA — nunca un forzado en
+      // silencio.
+      _snack('${destinoFueForzadoF3(metodo: metodo, destino: destino) ? 'Destino ajustado: por transferencia no sale de la gaveta; quedó en Nómina. ' : ''}'
+          'Adelanto aprobado para '
           '${s.entrenadorNombre ?? s.entrenador ?? 'Entrenador'}: '
           '${fmtMonto(s.monto)} CUP en '
           '${metodo == 'efectivo' ? 'efectivo' : 'transferencia'} → '
@@ -245,6 +278,28 @@ class _SolicitudesAdelantoScreenState
       body: Column(
         children: [
           const SyncBanner(compact: true),
+          // M01-10: sin overlay legible, la lista es solo
+          // el espejo — se avisa con reintento, no se pinta
+          // como foto completa.
+          if (_resolucionesNoLeidas)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+              child: Row(children: [
+                const Expanded(
+                  child: Text(
+                    'No se pudieron leer las decisiones locales: '
+                    'alguna decisión ya tomada puede no verse '
+                    'en esta lista.',
+                    style: AppTexto.secundario,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _cargar(silencioso: true),
+                  child: const Text('Reintentar'),
+                ),
+              ]),
+            ),
           Expanded(
             // 1.23 T7: cruce por tipo de estado (la key es solo
             // el tipo, nunca los datos).
@@ -308,15 +363,11 @@ class _SolicitudesAdelantoScreenState
     // nombre/monto y recién decididas si la recarga
     // silenciosa había fallado — cabecera y filas no
     // reconciliaban.
-    final pendientes = _lista.where((s) {
-      final nombreCrudo =
-          (s.entrenadorNombre ?? s.entrenador)?.trim() ?? '';
-      final decidible =
-          s.pendiente && nombreCrudo.isNotEmpty && s.monto > 0;
-      final overlay = s.estadoOpResolucion ??
-          (_idsDecididasLocal.contains(s.id) ? 'encolada' : null);
-      return decidible && overlay != 'encolada' && overlay != 'error';
-    }).toList();
+    // S08-105: la cabecera cuenta con el predicado ÚNICO
+    // _esAccionable (el mismo de las filas y las
+    // secciones): una pendiente sin nombre, sin monto
+    // legible o ya decidida no es «por decidir».
+    final pendientes = _lista.where(_esAccionable).toList();
     final totalPendiente =
         pendientes.fold<double>(0, (a, s) => a + s.monto);
     return FadeEntrada(
@@ -385,7 +436,7 @@ class _SolicitudesAdelantoScreenState
                 nombreCrudo.isEmpty ? 'Solicitud sin nombre' : nombreCrudo;
             final decidible = s.pendiente &&
                 nombreCrudo.isNotEmpty &&
-                s.monto > 0;
+                s.montoValido;
             // 1.39 (Argón M6-02): con una decisión viva en la
             // cola (encolada o en error) la fila no se puede
             // volver a decidir; si el servidor la RECHAZÓ, la
@@ -398,22 +449,28 @@ class _SolicitudesAdelantoScreenState
                 (_idsDecididasLocal.contains(s.id)
                     ? 'encolada'
                     : null);
-            final accionable = decidible &&
-                overlay != 'encolada' &&
-                overlay != 'error';
+            // S08-105: el predicado ÚNICO de la clase.
+            final accionable = _esAccionable(s);
             // F2G-31: la lista se separa en dos secciones
             // nombradas — «Por decidir» y «Resueltas» — con
             // su rótulo donde cambia el grupo (la ordenación
             // ya trae pendientes primero).
+            // S08-105: la sección «Por decidir» solo
+            // agrupa lo ACCIONABLE; una pendiente no
+            // accionable cae en «Resueltas» a efectos de
+            // rótulo (su aviso propio explica por qué no
+            // se puede decidir).
             final encabezado = i == 0
-                ? (s.pendiente ? 'Por decidir' : 'Resueltas')
-                : (!s.pendiente && _lista[i - 1].pendiente)
+                ? (accionable ? 'Por decidir' : 'Resueltas')
+                : (!accionable && _esAccionable(_lista[i - 1]))
                     ? 'Resueltas'
                     : null;
             final tarjetaFila = Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.md),
               child: Tarjeta(
-                color: s.pendiente
+                // S08-105: el tinte de alerta es de lo
+                // accionable, no de todo pendiente.
+                color: accionable
                     ? AppColores.alerta.withValues(alpha: 0.10)
                     : null,
                 child: Column(
@@ -423,7 +480,7 @@ class _SolicitudesAdelantoScreenState
                       children: [
                         Expanded(
                           child: Text(
-                            '$nombre · ${fmtMonto(s.monto)} CUP',
+                            '$nombre · ${_montoTxt(s)}',
                             style: AppTexto.subtitulo,
                           ),
                         ),
@@ -638,7 +695,7 @@ class _ResumenSolicitudAdelanto extends StatelessWidget {
           style: AppTexto.subtitulo,
         ),
         const SizedBox(height: AppEspacio.xs),
-        Text('${fmtMonto(s.monto)} CUP', style: AppTexto.cuerpo),
+        Text(s.montoLegible ? '${fmtMonto(s.monto)} CUP' : 'Importe sin leer', style: AppTexto.cuerpo),
         if (s.motivo.isNotEmpty) ...[
           const SizedBox(height: AppEspacio.xs),
           Text('Pidió: «${s.motivo}»', style: AppTexto.cuerpo),
@@ -710,9 +767,11 @@ class _DialogoAprobarAdelantoState
               groupValue: _metodo,
               onChanged: (v) => setState(() {
                 _metodo = v;
-                // B1: por transferencia no hay gaveta de donde
-                // descontar: el destino queda forzado a Nómina.
-                if (_metodo == 'transferencia') _destino = null;
+                // B1 + 20×20 T5 · M01-09: el destino ELEGIDO
+                // se conserva aunque el método fuerce el
+                // efectivo a Nómina — el forzado se nombra
+                // (abajo y en el acuse), no se traga el dato
+                // de lo que el dueño había elegido.
               }),
               child: const Column(
                 children: [
@@ -795,7 +854,10 @@ class _DialogoAprobarAdelantoState
           onPressed: _completo
               ? () => Navigator.of(context).pop((
                     metodo: _metodo!,
-                    destino: _destinoEfectivo!,
+                    // M01-09: viaja el destino ELEGIDO; el
+                    // llamador (y el servicio) aplican el
+                    // forzado de B1 nombrándolo.
+                    destino: _destino ?? _destinoEfectivo!,
                   ))
               : null,
           child: const Text('Aprobar'),

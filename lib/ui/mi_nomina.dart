@@ -805,10 +805,20 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     }
     setState(() => _pidiendo = true);
     try {
-      await SolicitudesAdelantoService.instance
+      // 20×20 T5 · M01-08: el servicio devuelve el
+      // desenlace — una duplicada descartada se avisa como
+      // tal, no como «solicitud guardada».
+      final resultado = await SolicitudesAdelantoService.instance
           .pedir(monto: monto.toDouble(), motivo: motivoTexto);
       if (!mounted) return;
-      mostrarSnack(context, 'Solicitud guardada: sube al sincronizar y el dueño la decidirá.', significado: SignificadoChip.exito);
+      if (resultado == ResultadoPedirAdelanto.duplicada) {
+        mostrarSnack(context,
+            'Ya tienes una solicitud idéntica esperando decisión: '
+            'no se creó otra.',
+            significado: SignificadoChip.alerta);
+      } else {
+        mostrarSnack(context, 'Solicitud guardada: sube al sincronizar y el dueño la decidirá.', significado: SignificadoChip.exito);
+      }
       await _cargar();
     } catch (e) {
       if (!mounted) return;
@@ -1560,6 +1570,20 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                     ),
                     const SizedBox(height: AppEspacio.md),
                   ],
+                  // 20×20 T5 · S08-56: las solicitudes NO
+                  // llevan mes de nómina — al mirar un mes
+                  // pasado se etiquetan como lo que son (la
+                  // bandeja completa), no como si fueran del
+                  // mes mirado (los adelantos de arriba sí
+                  // van filtrados por _pref).
+                  if (_soloLectura) ...[
+                    Text(
+                        'Las solicitudes no se filtran por mes: '
+                        'esta es tu bandeja completa, no solo la '
+                        'de ${_etiquetaMes(_pref)}.',
+                        style: AppTexto.secundario),
+                    const SizedBox(height: AppEspacio.sm),
+                  ],
                   // 19/25: pedidos aún sin subir (op en cola): el
                   // entrenador los ve desde que los toca, no solo
                   // cuando bajan del servidor.
@@ -1575,7 +1599,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                       InkWell(
                         onTap: () => _detalleSolicitud(s),
                         child: _filaConChip(
-                          '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                          '· ${_montoSolicitudTxt(s)} · ${s.motivo}'
                           '${s.creadoEn != null && s.creadoEn!.length >= 10 ? ' · ${s.creadoEn!.substring(0, 10)}' : ''}',
                           _chipSolicitud(s),
                         ),
@@ -1616,7 +1640,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                       InkWell(
                         onTap: () => _detalleSolicitud(s),
                         child: _filaConChip(
-                          '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                          '· ${_montoSolicitudTxt(s)} · ${s.motivo}'
                           // 1.36 H-B3 (136-800): la MISMA
                           // guarda length >= 10 de «Por
                           // enviar» — un creadoEn corto
@@ -1663,7 +1687,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                             InkWell(
                               onTap: () => _detalleSolicitud(s),
                               child: _filaConChip(
-                                '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                                '· ${_montoSolicitudTxt(s)} · ${s.motivo}'
                                 '${s.destinoEtiqueta != null ? ' · destino: ${s.destinoEtiqueta}' : ''}'
                                 '${s.estado == 'rechazado' && (s.motivoResolucion ?? '').isNotEmpty ? ' · «${s.motivoResolucion}»' : ''}',
                                 _chipSolicitud(s),
@@ -1686,7 +1710,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                             InkWell(
                               onTap: () => _detalleSolicitud(s),
                               child: _filaConChip(
-                                '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
+                                '· ${_montoSolicitudTxt(s)} · ${s.motivo}'
                                 ' · el servidor no lo aceptó'
                                 '${(s.motivoResolucion ?? '').isNotEmpty ? ': ${s.motivoResolucion}' : ''}',
                                 _chipSolicitud(s),
@@ -1925,6 +1949,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       };
 
   /// 1.25 T79: el chip de una solicitud según su estado.
+  /// 20×20 T5 · M01-07: el importe de una solicitud solo
+  /// se pinta si se leyó de verdad — un monto ilegible no
+  /// se presenta como «0 CUP».
+  String _montoSolicitudTxt(SolicitudAdelanto s) =>
+      s.montoLegible ? '${fmtMonto(s.monto)} CUP' : 'importe sin leer';
+
   Widget _chipSolicitud(SolicitudAdelanto s) {
     return switch (s.estado) {
       'por_enviar' => ChipEstado.semantico(
@@ -1959,7 +1989,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Importe: ${fmtMonto(s.monto)} CUP',
+            Text('Importe: ${_montoSolicitudTxt(s)}',
                 style: AppTexto.subtitulo),
             const SizedBox(height: AppEspacio.sm),
             Text('Motivo: ${s.motivo}'),
