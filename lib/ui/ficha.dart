@@ -5015,11 +5015,21 @@ class _FichaScreenState extends State<FichaScreen> {
                                   // sin acotar) un ConstrainedBox
                                   // a secas revienta el layout —
                                   // lo cazó el test de la pieza.
+                                  // 20×20 T2 · S03-52: también
+                                  // TECHO — sin máximo, con la
+                                  // letra muy grande «Renovar»
+                                  // crecía sin límite y dejaba
+                                  // al protagonista «Cobrar» sin
+                                  // aire; 208 conserva el margen
+                                  // de crecimiento de la 1.38 y
+                                  // garantiza la mayoría de la
+                                  // fila al cobro.
                                   IntrinsicWidth(
                                     child: ConstrainedBox(
                                       constraints:
                                           const BoxConstraints(
-                                              minWidth: 136),
+                                              minWidth: 136,
+                                              maxWidth: 208),
                                       child: BotonSecundario(
                                           texto: 'Renovar',
                                           icono:
