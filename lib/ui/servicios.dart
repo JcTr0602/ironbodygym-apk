@@ -917,6 +917,18 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     }
     await _cargar();
     if (!mounted) return null;
+    // 20×20 T3 · m057-03: si la recarga FALLÓ (_cargar
+    // lo deja en _errorCarga, no lanza), el espejo puede
+    // estar vacío por el fallo — no se concluye «no
+    // tienes pomo» de una lectura que no ocurrió.
+    if (_errorCarga) {
+      _aviso(
+          'No pude releer tus pomos en este teléfono: no '
+          'puedo afirmar si tienes uno activo. Vuelve a '
+          'intentarlo.',
+          error: true);
+      return null;
+    }
     final tras = _pomoActual;
     if (tras != null) return tras;
     _aviso(
