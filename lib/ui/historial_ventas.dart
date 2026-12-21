@@ -617,7 +617,10 @@ class _HistorialVentasScreenState
       titulo: 'Anular venta',
       icono: Icons.undo_rounded,
       peligro: true,
-      mensaje: '${avisos.join(' ')} ¿Continuar?',
+      // 20×20 T3 · m127-06: cada consecuencia en su
+      // propia línea — antes se fundían en un solo
+      // párrafo con join(' ').
+      mensaje: '${avisos.join('\n')} ¿Continuar?',
       aceptar: 'Anular venta',
     );
     if (!ok) return;
