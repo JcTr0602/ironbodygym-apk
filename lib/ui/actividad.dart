@@ -202,6 +202,10 @@ bool esCobroServidor(String accion) {
 // la función corre por tarjeta). Mismos patrones, mismo orden
 // de aplicación: el resultado es idéntico.
 final _reComaParen = RegExp(r',\s*\)');
+// ACT-153 R-04: el divisor de tokens de búsqueda, compilado
+// una vez (lo comparten el filtro y el resaltado; antes se
+// construía en cada llamada/ítem).
+final _reEspaciosActividad = RegExp(r'\s+');
 final _reParenComa = RegExp(r'\(\s*,');
 final _reVentaNum = RegExp(r'\(venta #\d+\)');
 final _reTasa = RegExp(r'\(tasa\s*\d+(?:[.,]\d+)?\)');
@@ -2647,6 +2651,16 @@ class _ActividadScreenState extends State<ActividadScreen>
     // pasada en vez de recalcular sinTildes por ítem.
     final tradCache = <String, String>{};
     final nombreCache = <int, String>{};
+    // ACT-153 R-04: los TOKENS de la búsqueda se dividen
+    // UNA vez por pasada (antes: q.split con su RegExp por
+    // CADA ítem dentro del where — el residuo que la
+    // auditoría nombró). Mismos tokens, mismo filtro.
+    final tokens = q.isEmpty
+        ? const <String>[]
+        : q
+            .split(_reEspaciosActividad)
+            .where((t) => t.isNotEmpty)
+            .toList();
     return _items.where((a) {
       // 1.45 (Avisos P-5 + E-7): filtro de ruta — solo las
       // filas de ESE autor desde su marca «visto». Las
@@ -2787,8 +2801,8 @@ class _ActividadScreenState extends State<ActividadScreen>
         // F-TOK): cada palabra de la consulta debe estar en
         // el corpus, en cualquier orden y campo — antes la
         // frase completa tenía que caber en UN solo campo.
-        final tokens =
-            q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty);
+        // ACT-153 R-04: los tokens son los de la pasada
+        // (calculados una vez arriba), no un split por ítem.
         if (!tokens.every((t) => corpus.contains(t))) {
           return false;
         }
@@ -5314,11 +5328,21 @@ class _ActividadScreenState extends State<ActividadScreen>
   // función pura del texto buscado: misma q, mismo resaltado.
   String? _qResaltadoFuente;
   String _qResaltadoCache = '';
+  // ACT-153 R-04: los tokens del resaltado viajan con la
+  // caché de la consulta (antes: split + RegExp nuevo en
+  // CADA _textoResaltado, ×3 por tarjeta).
+  List<String> _tokensResaltadoCache = const [];
 
   String get _qResaltado {
     if (_qResaltadoFuente != _busqueda) {
       _qResaltadoFuente = _busqueda;
       _qResaltadoCache = sinTildes(_busqueda.trim().toLowerCase());
+      _tokensResaltadoCache = _qResaltadoCache.isEmpty
+          ? const []
+          : _qResaltadoCache
+              .split(_reEspaciosActividad)
+              .where((t) => t.isNotEmpty)
+              .toList();
     }
     return _qResaltadoCache;
   }
@@ -5339,9 +5363,9 @@ class _ActividadScreenState extends State<ActividadScreen>
         .withValues(alpha: esOscuro ? 0.35 : 0.30);
     // 1.50 (B4d-02): resaltado MULTI-TOKEN — se enciende la
     // primera aparición de cualquiera de las palabras de la
-    // consulta, una tras otra.
-    final tokens =
-        q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    // consulta, una tras otra. ACT-153 R-04: los tokens son
+    // los cacheados con la consulta, no un split por tarjeta.
+    final tokens = _tokensResaltadoCache;
     while (true) {
       var idx = -1;
       var largo = 0;
