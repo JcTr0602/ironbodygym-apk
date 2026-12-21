@@ -1083,11 +1083,14 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Eliminar medición',
-      mensaje: m.pesoKg == null
-          ? 'Se elimina esta medición. No se puede deshacer.'
-          : 'Se elimina la medición de '
-              '${_fmt1(m.pesoKg!)} kg. No se puede '
-              'deshacer.',
+      // 20×20 T3 · S03-184: la medición se identifica
+      // por su FECHA siempre (y el peso cuando lo hay) —
+      // antes, sin peso, el mensaje no identificaba cuál
+      // se borraba pese a ser irreversible.
+      mensaje: 'Se elimina la medición del '
+          '${fmtFechaHabana(m.createdAt)}'
+          '${m.pesoKg == null ? '' : ' (${_fmt1(m.pesoKg!)} kg)'}. '
+          'No se puede deshacer.',
       aceptar: 'Eliminar',
       peligro: true,
     );
