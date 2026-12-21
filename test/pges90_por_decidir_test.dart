@@ -16,6 +16,7 @@ void main() {
         remotasVerificadasAhora: true,
         localesOk: true,
         incidenciasVerificadas: false,
+        arqueos: 0,
       );
       expect(t.todoAlDia, isFalse);
     });
@@ -28,6 +29,7 @@ void main() {
         remotasVerificadasAhora: true,
         localesOk: true,
         incidenciasVerificadas: true,
+        arqueos: 0,
       );
       expect(t.todoAlDia, isTrue);
     });
@@ -42,10 +44,12 @@ void main() {
       expect(montoArqueoPorDecidir('1500'), 1500);
       expect(montoArqueoPorDecidir('250,5'), 250.5);
     });
-    test('basura o ausencia vale 0 para pintar, sin reventar', () {
-      expect(montoArqueoPorDecidir(null), 0);
-      expect(montoArqueoPorDecidir('abc'), 0);
-      expect(montoArqueoPorDecidir(const {'x': 1}), 0);
+    test('basura o ausencia vale NULL («no consta»), sin '
+        'reventar — 20×20 T3 · S01-227: ya no es un 0 '
+        'indistinguible del cero verificado', () {
+      expect(montoArqueoPorDecidir(null), isNull);
+      expect(montoArqueoPorDecidir('abc'), isNull);
+      expect(montoArqueoPorDecidir(const {'x': 1}), isNull);
     });
   });
 }

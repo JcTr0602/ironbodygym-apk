@@ -71,6 +71,12 @@ void main() {
         locales: 0,
         remotasEfectivas: _verificadasCero,
         remotasVerificadasAhora: true,
+        // 20×20 T3 · S01-223: las fuentes se declaran
+        // explícitas (ya no hay defaults que regalen el
+        // «Todo al día»).
+        localesOk: true,
+        incidenciasVerificadas: true,
+        arqueos: 0,
       );
       expect(t.todoAlDia, isTrue);
       expect(t.titular, contains('Todo al día'));
@@ -82,6 +88,8 @@ void main() {
         remotasEfectivas: _verificadasCero,
         remotasVerificadasAhora: true,
         localesOk: false,
+        incidenciasVerificadas: true,
+        arqueos: 0,
       );
       expect(t.todoAlDia, isFalse,
           reason: 'en la base la función ni recibía el '
@@ -95,6 +103,8 @@ void main() {
         locales: 0,
         remotasEfectivas: _verificadasCero,
         remotasVerificadasAhora: true,
+        localesOk: true,
+        incidenciasVerificadas: true,
         arqueos: 2,
       );
       expect(t.todoAlDia, isFalse);

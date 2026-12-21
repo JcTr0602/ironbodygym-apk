@@ -9,10 +9,12 @@
 ///   FOTO PERSISTIDA de los contadores remotos. (1.39:
 ///   rellenos y adelantos ya no son de esta bandeja —
 ///   viven solo en el Buzón; decisión de Jc 2026-11-22.)
-/// - Las remotas (Vales, Plus, Comunidad, Solicitudes de
-///   invitados) se refrescan DETRÁS, cada una con su timeout
-///   de 12 s y guarda de generación; al verificar, la foto
-///   persistida se renueva.
+/// - Las remotas (Vales, Plus y Comunidad) se refrescan
+///   DETRÁS, cada una con su timeout de 12 s y guarda de
+///   generación; al verificar, la foto persistida se
+///   renueva. (20×20 T3 · S01-224: la cabecera prometía
+///   una cuarta fuente —«Solicitudes de invitados»— que
+///   el modelo nunca conoció: las remotas son TRES.)
 /// - Error ≠ vacío, jamás: si una fuente remota devuelve
 ///   null (sin conexión o respuesta degradada), la bandeja
 ///   lo dice UNA vez en su línea «Bandejas sin verificar —
@@ -88,17 +90,34 @@ class FotoRemotaPorDecidir {
 /// P-GES-90 (A-16): parseo DEFENSIVO de un importe de la
 /// ruta de dinero — la fila de arqueo llega como
 /// `Map<String, dynamic>` sin tipar y un valor en texto o
-/// ausente NO puede reventar el build ni fingirse cero
-/// verificado: num pasa, texto numérico se parsea, y
-/// cualquier otra cosa vale 0 SOLO para pintar (la acción
-/// de liquidar relee en su hoja, no usa esta cifra).
-double montoArqueoPorDecidir(dynamic v) {
-  if (v is num) return v.isFinite ? v.toDouble() : 0;
+/// ausente NO puede reventar el build: num pasa, texto
+/// numérico se parsea.
+/// 20×20 T3 · S01-227: lo no parseable vale NULL («no
+/// consta»), NO 0 — el 0 de antes era indistinguible del
+/// cero verificado y la pintura afirmaba un importe que
+/// nadie había comprobado. La acción de liquidar sigue
+/// releyendo en su hoja, no usa esta cifra.
+double? montoArqueoPorDecidir(dynamic v) {
+  if (v is num) return v.isFinite ? v.toDouble() : null;
   if (v is String) {
     final n = double.tryParse(v.trim().replaceAll(',', '.'));
-    return (n != null && n.isFinite) ? n : 0;
+    return (n != null && n.isFinite) ? n : null;
   }
-  return 0;
+  return null;
+}
+
+/// 20×20 T3 · S01-227: el subtítulo de la fila de arqueo
+/// — los importes conocidos se pintan; si alguno no
+/// consta, la fila lo dice («Importe sin verificar») en
+/// vez de pintar un cero fingido o un subtítulo vacío.
+String subtituloArqueoPorDecidir(Map<String, dynamic> e) {
+  final cup = montoArqueoPorDecidir(e['cup']);
+  final usd = montoArqueoPorDecidir(e['usd']);
+  return [
+    if (cup != null && cup > 0) '${fmtMonto(cup)} CUP',
+    if (usd != null && usd > 0) '${fmtMonto(usd)} USD',
+    if (cup == null || usd == null) 'Importe sin verificar',
+  ].join(' · ');
 }
 
 const _kFotoPorDecidir = 'pordecidir_foto_remota_v1';
@@ -147,21 +166,31 @@ Future<void> guardarFotoPorDecidir(ConteosRemotosPorDecidir c) async {
   // (congelaciones, catálogo, arqueos) leyeron de verdad;
   // [arqueos] = arqueos pendientes de liquidar, que SON
   // decisiones pendientes y suman al total.
-  bool localesOk = true,
-  int arqueos = 0,
+  // 20×20 T3 · S01-223: los tres parámetros son
+  // OBLIGATORIOS — con los defaults de antes
+  // (localesOk=true, incidenciasVerificadas=true,
+  // arqueos=0), quien omitiera una fuente obtenía un
+  // «Todo al día» gratis. Cada llamador declara sus
+  // fuentes a conciencia.
+  required bool localesOk,
+  required int arqueos,
   // P-GES-90 (A-02): las INCIDENCIAS también son una fuente:
   // «Todo al día» exige que Home las haya verificado en su
   // última carga — antes el titular no las escuchaba y podía
   // afirmar el cero con las incidencias sin verificar y el
   // resto en 0 (patrón P-GES-08: «al día» solo con TODAS las
   // fuentes verificadas).
-  bool incidenciasVerificadas = true,
+  required bool incidenciasVerificadas,
 }) {
+  // 20×20 T3 · S01-225: el titular no se fía solo del
+  // bool: las remotas efectivas deben estar TODAS
+  // presentes — un null sumado como 0 en
+  // sumaVerificada con el bool en true afirmaba el
+  // cero sin verificar.
+  final remotasOk =
+      remotasVerificadasAhora && remotasEfectivas.todasVerificadas;
   final total = locales + arqueos + remotasEfectivas.sumaVerificada;
-  if (remotasVerificadasAhora &&
-      localesOk &&
-      incidenciasVerificadas &&
-      total == 0) {
+  if (remotasOk && localesOk && incidenciasVerificadas && total == 0) {
     return (titular: 'Todo al día · 0 decisiones pendientes', todoAlDia: true);
   }
   if (total == 0) {
@@ -172,7 +201,7 @@ Future<void> guardarFotoPorDecidir(ConteosRemotosPorDecidir c) async {
   // F2G-27: con alguna fuente sin verificar, el positivo se
   // cualifica — «al menos N» — porque el total real puede
   // ser mayor; la cifra exacta solo se afirma verificada.
-  if (!remotasVerificadasAhora) {
+  if (!remotasOk) {
     return (
       titular: total == 1
           ? 'Al menos 1 decisión pendiente'
@@ -642,7 +671,11 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
           _arqueosOk &&
           !_localesCargando,
       incidenciasVerificadas: !widget.incidenciasSinVerificar,
-      arqueos: _arqueos.length,
+      // 20×20 T3 · S01-229 (lado titular): con la lectura
+      // de arqueos fallida, su conteo no afirma cifra —
+      // la lista vieja tampoco se pinta accionable
+      // (ver filasDecidir).
+      arqueos: _arqueosOk ? _arqueos.length : 0,
     );
     // 1.35 (M-3): cuántas remotas quedaron sin verificar
     // (ni ahora ni en la foto): su fila ya no se pinta;
@@ -800,14 +833,36 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
           // entrenadores esperando la mano del dueño, con
           // su botón «Liquidar Arqueo» en la propia fila.
           // (Hasta la 1.38 cerraban la lista.)
+          // 20×20 T3 · S01-228: el fallo de lectura de
+          // arqueos se anuncia con icono y REINTENTO —
+          // antes era una línea de metadato perdida
+          // entre las filas.
           if (!_arqueosOk)
-            const Text(
-              'Arqueos: no se pudo leer el pendiente de arqueo.',
-              style: AppTexto.metadato,
+            Row(
+              children: [
+                Icon(Icons.cloud_off_rounded,
+                    size: 18, color: AppColores.alertaTexto(context)),
+                const SizedBox(width: AppEspacio.sm),
+                const Expanded(
+                  child: Text(
+                    'Arqueos: no se pudo leer el pendiente de arqueo.',
+                    style: AppTexto.metadato,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _cargarLocalesExtra(),
+                  child: const Text('Reintentar'),
+                ),
+              ],
             ),
           // F2G-27: TODOS los arqueos se pintan — el titular
           // cuenta _arqueos.length y un «+N más» sin destino
           // contaría decisiones inalcanzables.
+          // 20×20 T3 · S01-229: solo con la lectura buena —
+          // con _arqueosOk en false la lista sería vieja o
+          // parcial y sus filas de liquidar NO deben ser
+          // accionables junto al error.
+          if (_arqueosOk)
           for (final e in _arqueos)
             ListTile(
               dense: true,
@@ -843,15 +898,11 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
                   ? null
                   : () => _liquidarRapido(e),
               subtitle: Text(
-                // P-GES-90 (A-16): parseo defensivo — fuera
-                // los casts `as num` sobre el mapa sin tipar
-                // en la ruta de dinero durante el build.
-                [
-                  if (montoArqueoPorDecidir(e['cup']) > 0)
-                    '${fmtMonto(montoArqueoPorDecidir(e['cup']))} CUP',
-                  if (montoArqueoPorDecidir(e['usd']) > 0)
-                    '${fmtMonto(montoArqueoPorDecidir(e['usd']))} USD',
-                ].join(' · '),
+                // P-GES-90 (A-16) + 20×20 T3 · S01-227:
+                // parseo defensivo con «no consta»
+                // distinguible del cero (ver
+                // subtituloArqueoPorDecidir).
+                subtituloArqueoPorDecidir(e),
                 style: AppTexto.conTabulares(AppTexto.secundario),
               ),
               trailing: FilledButton.tonal(
