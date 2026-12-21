@@ -957,25 +957,36 @@ bool entradaCoincideBusquedaHistorial(
     if (_reSoloDigitosBusquedaFicha.hasMatch(t)) continue;
     if (!pajar.contains(t)) return false;
   }
-  final digitosQ = q.replaceAll(_reNoDigitoBusquedaFicha, '');
-  if (digitosQ.isNotEmpty) {
+  // 20×20 T5 · S03-107: los términos de solo dígitos se
+  // juzgan POR TÉRMINO contra los tokens de las fuentes
+  // (monto, período y venta) — antes se concatenaban
+  // todos («2500 2024» → «25002024») y no coincidían
+  // con nada, y el período ni siquiera era fuente.
+  final terminosDigitos = q
+      .split(_reEspaciosBusquedaFicha)
+      .where((t) => t.isNotEmpty && _reSoloDigitosBusquedaFicha.hasMatch(t))
+      .toList();
+  if (terminosDigitos.isNotEmpty) {
     // 1.36 H-C1 (136-503): el monto se compara por TOKEN
     // completo (cada grupo de dígitos de las fuentes),
     // no por subcadena: «2500» ya no caza «12500».
     final fuentes = <String>[
       '${e['trailing'] ?? ''}',
       if (pago != null) '${pago['monto'] ?? ''}',
+      if (pago != null) '${pago['periodo'] ?? ''}',
       if (e['montoVenta'] != null) '${e['montoVenta']}',
     ];
     final tokens = <String>{
       for (final f in fuentes)
         for (final m in _reDigitosBusquedaFicha.allMatches(f)) m.group(0)!,
     };
-    final qNum = int.tryParse(digitosQ);
-    final coincide = tokens.contains(digitosQ) ||
-        (qNum != null &&
-            tokens.any((tk) => int.tryParse(tk) == qNum));
-    if (!coincide) return false;
+    for (final t in terminosDigitos) {
+      final tNum = int.tryParse(t);
+      final coincide = tokens.contains(t) ||
+          (tNum != null &&
+              tokens.any((tk) => int.tryParse(tk) == tNum));
+      if (!coincide) return false;
+    }
   }
   return true;
 }
@@ -1160,8 +1171,17 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
     // (`todas` ya lo respeta; con «Todo» incluye los
     // fiados fijados si coinciden).
     final buscando = _busqueda.trim().isNotEmpty;
+    // 20×20 T5 · S03-108: la búsqueda corre sobre el
+    // resto filtrado MÁS los fiados — sin buscar, los
+    // fiados salen de `entradas` con cualquier filtro
+    // (T117); buscando salían solo de `todas` y
+    // desaparecían bajo «Pagos»/«Ventas».
+    final baseBusqueda = <Map<String, dynamic>>[
+      ...todas.where((e) => e['tipo'] != 'fiado'),
+      ...fiados,
+    ];
     final coincidencias = buscando
-        ? todas
+        ? baseBusqueda
             .where((e) =>
                 entradaCoincideBusquedaHistorial(e, _busqueda))
             .toList()
@@ -1513,13 +1533,20 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
             // 136-512: las cifras del pie se adaptan al
             // filtro activo.
             Text(
-              filtro == 'pagos'
-                  ? 'Se muestran los últimos 10 pagos.'
-                  : filtro == 'ventas'
-                      ? 'Se muestran las últimas 20 ventas '
-                          'de suplementos.'
-                      : 'Se muestran los últimos 10 pagos y las '
-                          'últimas 20 ventas de suplementos.',
+              // 20×20 T5 · S03-111: buscando, el pie dice
+              // lo que la lista enseña de verdad
+              // (coincidencias de la muestra), no la
+              // frase de la muestra reciente.
+              buscando
+                  ? 'Se muestran las coincidencias de la '
+                      'muestra cargada.'
+                  : filtro == 'pagos'
+                      ? 'Se muestran los últimos 10 pagos.'
+                      : filtro == 'ventas'
+                          ? 'Se muestran las últimas 20 ventas '
+                              'de suplementos.'
+                          : 'Se muestran los últimos 10 pagos y las '
+                              'últimas 20 ventas de suplementos.',
               style: AppTexto.secundario,
             ),
             // 1.50 (B2b-06): el pie es un botón ANCHO de

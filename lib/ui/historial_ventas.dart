@@ -297,6 +297,11 @@ class _HistorialVentasScreenState
   // (136-764) fallo de carga: EstadoError con reintento, no
   // un «Sin ventas registradas» falso.
   String? _errorCarga;
+  // 20×20 T5 · m126-01: filas omitidas por ilegibles en
+  // la última carga (payloads de la cola o de
+  // anulaciones): los totales lo DICEN en vez de
+  // presentarse como completos.
+  int _omitidasIlegibles = 0;
   // 1.36 H-B3 (136-765): «Mis ventas» sin identidad resuelta
   // (telegramId null) no es «Sin ventas»: es un fallo con
   // nombre y reintento.
@@ -427,6 +432,9 @@ class _HistorialVentasScreenState
 
   Future<void> _cargarDatos() async {
     final gen = ++_genCarga;
+    // 20×20 T5 · m126-01: contador de omitidas de ESTA
+    // carga (vive en todo el método, no en un try).
+    var omitidas = 0;
     final todas =
         await LocalDb.instance.allMirror('ventas_suplementos');
     // 1.49 DIN2-4-19 (c): espejo + COLA, como ya hace Servicios.
@@ -465,7 +473,10 @@ class _HistorialVentasScreenState
             'registrado_por': op['telegram_id'],
           });
         } catch (_) {
-          // Payload ilegible: no se inventa la fila.
+          // Payload ilegible: no se inventa la fila —
+          // pero se CUENTA (m126-01): los totales lo
+          // dirán, no se esconde.
+          omitidas++;
         }
       }
     } catch (_) {
@@ -534,11 +545,14 @@ class _HistorialVentasScreenState
         if (vid != null) anuladas.add(vid);
       } catch (_) {
         // Payload ilegible: no marca nada (la op seguirá su
-        // curso en el sync; la marca es solo visual).
+        // curso en el sync; la marca es solo visual) —
+        // pero se cuenta como omitida (m126-01).
+        omitidas++;
       }
     }
     if (!mounted || gen != _genCarga) return;
     setState(() {
+      _omitidasIlegibles = omitidas;
       _errorCarga = null;
       _identidadNoResuelta = _soloMiasEfectivo && tid == null;
       _ventas = ventas;
@@ -705,14 +719,32 @@ class _HistorialVentasScreenState
           AppEspacio.md, AppEspacio.sm, AppEspacio.md, 0),
       child: Tarjeta(
         padding: const EdgeInsets.all(AppEspacio.md),
-        child: Row(
-          mainAxisAlignment:
-              MainAxisAlignment.spaceAround,
+        child: Column(
           children: [
-            _totalCol('Total CUP', '${cup.toStringAsFixed(0)} CUP'),
-            _totalCol('Total USD',
-                '${usd.toStringAsFixed(2)} USD'),
-            _totalCol('Ventas', '$nVentas'),
+            Row(
+              mainAxisAlignment:
+                  MainAxisAlignment.spaceAround,
+              children: [
+                _totalCol(
+                    'Total CUP', '${cup.toStringAsFixed(0)} CUP'),
+                _totalCol('Total USD',
+                    '${usd.toStringAsFixed(2)} USD'),
+                _totalCol('Ventas', '$nVentas'),
+              ],
+            ),
+            // 20×20 T5 · m126-01: lo omitido se marca —
+            // estos totales no son «el historial
+            // completo» si hubo filas ilegibles.
+            if (_omitidasIlegibles > 0) ...[
+              const SizedBox(height: AppEspacio.xs),
+              Text(
+                '$_omitidasIlegibles fila(s) no se pudieron '
+                'leer y no están en estos totales.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.errorTexto(context)),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ],
         ),
       ),

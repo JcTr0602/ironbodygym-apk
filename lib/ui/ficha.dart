@@ -2189,7 +2189,15 @@ class _FichaScreenState extends State<FichaScreen> {
             'id': r['id'],
             ...data,
           };
-        } catch (_) {
+        } catch (e) {
+          // 20×20 T5 · S03-24: una fila con el JSON
+          // corrupto ya no se descarta en silencio con
+          // ok:true — puede ser una venta que falta sin
+          // rastro. El descarte queda en bitácora con
+          // su id (el patrón de los demás descartes de
+          // esta pantalla).
+          AppLog.error('ficha', 'venta_suplemento_json_corrupto',
+              d: 'id=${r['id']}: $e');
           return <String, dynamic>{};
         }
       }).where((m) => m.isNotEmpty).toList();

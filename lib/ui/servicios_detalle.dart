@@ -405,12 +405,12 @@ Future<bool> _revertirVentaServicioUIReal(
     if (context.mounted) aviso(limpio(e), error: true);
     return false;
   }
-  // 20×20 T3 · m085-03: el aviso va FUERA del try del
-  // reverso y con el contexto revalidado — antes un
-  // aviso sobre un contexto muerto lanzaba y el catch
-  // reportaba un error falso tras un reverso YA
-  // registrado.
-  if (context.mounted) aviso('Reverso registrado');
+  // 20×20 T5 · m064a-01: el éxito NO se avisa aquí —
+  // el llamador recarga primero y avisa después (el
+  // orden corregido en 1.36: éxito tras la recarga,
+  // para que el aviso no prometa un estado que la
+  // pantalla aún no enseña). T3 · m085-03 se conserva:
+  // ningún aviso sale de esta función tras el reverso.
   return true;
 }
 
@@ -565,8 +565,15 @@ Future<void> mostrarDetalleVentaServicio(
                 v['metodo'] == null ? '—' : etiquetaMetodoServicio('${v['metodo']}')),
             fila('Registrado por',
                 '${v['registrado_por_nombre'] ?? '—'}'),
-            if (com > 0 && !protegida)
+            // 20×20 T5 · m070a-02: una venta YA
+            // reversada no enseña su comisión como
+            // ganada: el reverso la deshizo (el texto
+            // excluía el reverso mismo, no la venta
+            // reversada).
+            if (com > 0 && !protegida && !yaReversada)
               fila('Comisión', '${fmtMonto(com)} CUP'),
+            if (com > 0 && !protegida && yaReversada)
+              fila('Comisión', 'Revertida con la venta'),
             if (motivo.isNotEmpty) fila('Motivo', motivo),
             if (original != null) ...[
               const EncabezadoSeccion(titulo: 'Venta original'),

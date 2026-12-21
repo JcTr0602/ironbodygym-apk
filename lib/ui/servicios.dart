@@ -2336,7 +2336,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   Future<void> _revertirInterno(Map<String, dynamic> v) async {
     final ok = await revertirVentaServicioUI(context, v,
         esDueno: _esDueno, aviso: _aviso);
-    if (ok && mounted) await _cargar();
+    // 20×20 T5 · m064a-01: primero la recarga, luego
+    // el éxito.
+    if (ok && mounted) {
+      await _cargar();
+      if (mounted) _aviso('Reverso registrado');
+    }
   }
 
   // ---------------------------------------------------------------
@@ -2472,9 +2477,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         esDueno: _esDueno, protegidosIds: _protegidosVentasIds);
     final (dosis, efectivo, _) = resumenFranjaDelDia(visibles);
     // F2B-07: la franja no pinta ceros — solo las partes con dato.
+    // 20×20 T5 · m064bb-01: el neto se enseña TAMBIÉN
+    // negativo — un día de devoluciones puede deber
+    // efectivo, y el filtro > 0 lo escondía tras
+    // «ventas sin dosis ni efectivo».
     final partes = <String>[
-      if (dosis > 0) '$dosis dosis',
-      if (efectivo > 0) '${fmtMonto(efectivo)} CUP en efectivo',
+      if (dosis != 0) '$dosis dosis',
+      if (efectivo != 0) '${fmtMonto(efectivo)} CUP en efectivo',
     ];
     final texto = visibles.isEmpty
         ? 'Hoy: sin ventas todavía'

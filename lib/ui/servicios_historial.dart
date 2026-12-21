@@ -216,6 +216,13 @@ class _ServiciosHistorialCuerpoState
       if (widget.esDueno) return true;
       final vend = LocalDb.normalizarTelegramId(v['vendedor_id']) ??
           LocalDb.normalizarTelegramId(v['registrado_por']);
+      // 20×20 T5 · m093a-01: sin miTid no hay «propias»
+      // que valgan — vendedor null == miTid null dejaba
+      // pasar como propias las ventas sin vendedor.
+      if (widget.miTid == null) {
+        return widget.misPomosIds
+            .contains((v['pomo_id'] as num?)?.toInt());
+      }
       return vend == widget.miTid ||
           widget.misPomosIds
               .contains((v['pomo_id'] as num?)?.toInt());
@@ -520,7 +527,12 @@ class _ServiciosHistorialCuerpoState
       onRevertir: (venta) async {
         final ok = await revertirVentaServicioUI(context, venta,
             esDueno: widget.esDueno, aviso: _aviso);
-        if (ok && mounted) await _cargar();
+        // 20×20 T5 · m064a-01: primero la recarga,
+        // luego el éxito.
+        if (ok && mounted) {
+          await _cargar();
+          if (mounted) _aviso('Reverso registrado');
+        }
       },
     );
   }
