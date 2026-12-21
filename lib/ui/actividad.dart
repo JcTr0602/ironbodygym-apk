@@ -1291,6 +1291,11 @@ class _ActividadScreenState extends State<ActividadScreen>
   // parte (alguna op falló al fusionarse o el bloque
   // entero falló): el feed se muestra, pero se avisa de
   // que pueden faltar cobros pendientes.
+  // ACT-153 A-10: la marca se ACUMULA en una local de la
+  // carga (colaParcialCarga) y solo se vuelca aquí dentro
+  // de la guarda de generación — antes se mutaba fuera de
+  // ella y una carga vieja podía dejar la marca puesta
+  // sobre una carga vigente sana.
   bool _colaParcial = false;
   // Mejora Actividad 6: true si el feed del servidor llegó al tope.
   bool _feedRecortado = false;
@@ -1631,7 +1636,8 @@ class _ActividadScreenState extends State<ActividadScreen>
     // la fusión, contra el espejo.
     final pagosAnuladosCola153 = <int>{};
     final ventasAnuladasCola153 = <int>{};
-    _colaParcial = false;
+    // ACT-153 A-10: local de ESTA carga (ver _colaParcial).
+    var colaParcialCarga = false;
     try {
       final db = await LocalDb.instance.db;
       // (La lista de sqflite no admite addAll: se compone
@@ -2021,12 +2027,12 @@ class _ActividadScreenState extends State<ActividadScreen>
           .compareTo(instanteComparableActividad('${a['ts'] ?? ''}')));
       // A10-14·c: lectura parcial de la cola — se marca
       // para avisarla (el feed sigue con lo que sí leyó).
-      if (opsColaFallidas > 0) _colaParcial = true;
+      if (opsColaFallidas > 0) colaParcialCarga = true;
     } catch (e) {
       // A10-14·c: el bloque de la cola ya no muere en
       // silencio: bitácora y marca de lectura parcial.
       AppLog.error('actividad', 'cola_ops_fallo', d: '$e');
-      _colaParcial = true;
+      colaParcialCarga = true;
     }
     // P2#2 (Argón): recorte de visibilidad para no-dueños, ANTES
     // de resolver nombres. Fail-closed: sin dueño confirmado, se
@@ -2375,6 +2381,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       _cargando = false;
       _feedRecortado = nMeta >= 500;
       _diaMasViejoFeed = diaViejoFeedCarga;
+      _colaParcial = colaParcialCarga;
     });
     // Marcar como leídas al abrir.
     // ACT-IMPL-4 (H6.2): con la caché ilegible la marca NO
@@ -2662,32 +2669,14 @@ class _ActividadScreenState extends State<ActividadScreen>
             .where((t) => t.isNotEmpty)
             .toList();
     return _items.where((a) {
-      // 1.45 (Avisos P-5 + E-7): filtro de ruta — solo las
-      // filas de ESE autor desde su marca «visto». Las
-      // entregas se filtran SOLO por autor, sin corte de
-      // fecha: una anticipada vieja consumida hoy no lleva
-      // la fecha de hoy en el feed y quedaría fuera de su
-      // propio aviso si se le aplicara el corte.
-      if (_rutaFiltroActivo) {
-        final tidRuta = widget.autorTidFiltro;
-        if (tidRuta != null) {
-          final tidItem = a['_actor_tid'];
-          final porTid = tidItem != null &&
-              LocalDb.normalizarTelegramId(tidItem) == tidRuta;
-          final porNombre = _rutaAutorNombre != null &&
-              '${a['actor'] ?? ''}' == _rutaAutorNombre;
-          if (!porTid && !porNombre) return false;
-        }
-        final desdeIso = widget.desdeIsoFiltro;
-        if (desdeIso != null &&
-            desdeIso.isNotEmpty &&
-            categoriaActividad('${a['accion'] ?? ''}') != 'entregas') {
-          final ts = DateTime.tryParse('${a['ts'] ?? ''}');
-          final desde = DateTime.tryParse(desdeIso);
-          if (ts != null && desde != null && ts.isBefore(desde)) {
-            return false;
-          }
-        }
+      // ACT-153 A-10: el filtro de ruta y la búsqueda
+      // viven en el predicado COMPARTIDO con el conteo de
+      // la hoja (_pasaRutaYBusqueda): antes el conteo no
+      // los aplicaba y su cifra no casaba con el resultado
+      // al aplicar. Son condiciones AND con el resto: el
+      // orden de evaluación no cambia el resultado.
+      if (!_pasaRutaYBusqueda(a, q, tokens, tradCache, nombreCache)) {
+        return false;
       }
       // v1.3.3: filtro por categoría (diseño Argón).
       if (_filtro != 'todo') {
@@ -2733,6 +2722,11 @@ class _ActividadScreenState extends State<ActividadScreen>
             if (!dia.startsWith(prefMesF)) return false;
             break;
           case 'rango':
+            // ACT-153 A-10: con un extremo abierto, una
+            // fila SIN día (dia == '') colaba comparando
+            // cadenas vacías; sin día no hay rango que la
+            // admita.
+            if (dia.isEmpty) return false;
             if (_rangoIni != null) {
               if (dia.compareTo(_isoDia(_rangoIni!)) < 0) {
                 return false;
@@ -2746,71 +2740,124 @@ class _ActividadScreenState extends State<ActividadScreen>
             break;
         }
       }
-      // v1.2.1: buscador por nombre de cliente o texto del detalle
-      if (q.isNotEmpty) {
-        final id = _clienteIdDe(a);
-        // 1.50 (B4d-01): el corpus de búsqueda es el texto
-        // VISIBLE de la fila y solo ese — antes se buscaba
-        // en el detalle crudo (con montos/tasa que
-        // lineaDetalleActividad borra de la fila) y en el
-        // nombre centinela «Cliente N» que la fila no
-        // enseña: buscar «2000» o «Cliente 123» devolvía
-        // filas sin coincidencia visible.
-        final nombreReal = id != null ? nombreRealActividad(_nombres[id]) : null;
-        final nombreNorm = nombreReal != null
-            ? nombreCache.putIfAbsent(
-                id!, () => sinTildes(nombreReal).toLowerCase())
-            : '';
-        final accionTxt = '${a['accion'] ?? ''}';
-        final tituloVisible =
-            nombreReal ?? (a['_nombre_op'] as String?) ?? _tituloAccion(accionTxt);
-        final lineaVisible = sinTildes(
-                lineaDetalleActividad('${a['detalle'] ?? ''}', tituloVisible))
-            .toLowerCase();
-        final subtituloVisible =
-            sinTildes(_subtituloNuevo(a, tituloVisible)).toLowerCase();
-        final actor = sinTildes('${a['actor'] ?? ''}').toLowerCase();
-        // El monto SÍ es visible (badge de la derecha): se
-        // busca en su forma pintada y en su cifra.
-        double cupM = 0, usdM = 0;
-        if (a['_en_cola'] == true) {
-          cupM = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
-          usdM = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
-        } else if (_esCobroServidor(accionTxt)) {
-          final m = _montosDe(a);
-          cupM = m.$1;
-          usdM = m.$2;
-        }
-        final montoCorpus = cupM > 0 || usdM > 0
-            ? '${fmtMonto(cupM)} ${fmtMonto(usdM)} '
-                '${cupM.toStringAsFixed(0)} ${usdM.toStringAsFixed(0)}'
-            : '';
-        // F2F-03 (102-05): también el texto TRADUCIDO que la
-        // fila enseña (título de la acción y categoría), no
-        // solo el detalle crudo: buscar «entregas» u «otra»
-        // encuentra lo que la pantalla nombra así.
-        final traducido = tradCache.putIfAbsent(
-            accionTxt,
-            () => sinTildes(
-                    '${_tituloAccion(accionTxt)} '
-                    '${_etiquetaFiltro(_categoriaDe(accionTxt))}')
-                .toLowerCase());
-        final corpus = [nombreNorm, lineaVisible, subtituloVisible, actor, traducido, montoCorpus]
-            .join(' ');
-        // 1.50 (B4d-02): búsqueda por TOKENS (fusión
-        // F-TOK): cada palabra de la consulta debe estar en
-        // el corpus, en cualquier orden y campo — antes la
-        // frase completa tenía que caber en UN solo campo.
-        // ACT-153 R-04: los tokens son los de la pasada
-        // (calculados una vez arriba), no un split por ítem.
-        if (!tokens.every((t) => corpus.contains(t))) {
-          return false;
-        }
-      }
       // v1.3.7 (Fase 2, B2): filtro por monto en CUP.
       if (!_pasaFiltroMonto(a)) return false;
       return true;
     }).toList();
+  }
+
+  /// ACT-153 A-10: el filtro de RUTA y la BÚSQUEDA de un
+  /// ítem, compartidos por la lista (_filtradosBase) y por
+  /// el conteo en vivo de la hoja de filtros
+  /// (_contarConFiltros) — antes el conteo no los aplicaba
+  /// y su cifra no casaba con el resultado al aplicar.
+  /// [q] es la consulta normalizada, [tokens] sus palabras
+  /// (R-04) y las cachés, las de la pasada que llama.
+  bool _pasaRutaYBusqueda(
+      Map<String, dynamic> a,
+      String q,
+      List<String> tokens,
+      Map<String, String> tradCache,
+      Map<int, String> nombreCache) {
+    // 1.45 (Avisos P-5 + E-7): filtro de ruta — solo las
+    // filas de ESE autor desde su marca «visto». Las
+    // entregas se filtran SOLO por autor, sin corte de
+    // fecha: una anticipada vieja consumida hoy no lleva
+    // la fecha de hoy en el feed y quedaría fuera de su
+    // propio aviso si se le aplicara el corte.
+    if (_rutaFiltroActivo) {
+      final tidRuta = widget.autorTidFiltro;
+      if (tidRuta != null) {
+        final tidItem = a['_actor_tid'];
+        final porTid = tidItem != null &&
+            LocalDb.normalizarTelegramId(tidItem) == tidRuta;
+        final porNombre = _rutaAutorNombre != null &&
+            '${a['actor'] ?? ''}' == _rutaAutorNombre;
+        if (!porTid && !porNombre) return false;
+      }
+      final desdeIso = widget.desdeIsoFiltro;
+      if (desdeIso != null &&
+          desdeIso.isNotEmpty &&
+          categoriaActividad('${a['accion'] ?? ''}') != 'entregas') {
+        // ACT-153 A-10: la comparación va por el instante
+        // comparable (pared habanera), no por DateTime
+        // crudos: con el teléfono fuera de La Habana y un
+        // corte con zona, el parseo crudo desplazaba el
+        // corte. La guarda de parseo conserva la semántica
+        // de «sin ts legible no se corta».
+        if (DateTime.tryParse('${a['ts'] ?? ''}') != null &&
+            instanteComparableActividad('${a['ts'] ?? ''}')
+                .isBefore(instanteComparableActividad(desdeIso))) {
+          return false;
+        }
+      }
+    }
+    // v1.2.1: buscador por nombre de cliente o texto del detalle
+    if (q.isNotEmpty) {
+      final id = _clienteIdDe(a);
+      // 1.50 (B4d-01): el corpus de búsqueda es el texto
+      // VISIBLE de la fila y solo ese — antes se buscaba
+      // en el detalle crudo (con montos/tasa que
+      // lineaDetalleActividad borra de la fila) y en el
+      // nombre centinela «Cliente N» que la fila no
+      // enseña: buscar «2000» o «Cliente 123» devolvía
+      // filas sin coincidencia visible.
+      final nombreReal = id != null ? nombreRealActividad(_nombres[id]) : null;
+      final nombreNorm = nombreReal != null
+          ? nombreCache.putIfAbsent(
+              id!, () => sinTildes(nombreReal).toLowerCase())
+          : '';
+      final accionTxt = '${a['accion'] ?? ''}';
+      final tituloVisible =
+          nombreReal ?? (a['_nombre_op'] as String?) ?? _tituloAccion(accionTxt);
+      final lineaVisible = sinTildes(
+              lineaDetalleActividad('${a['detalle'] ?? ''}', tituloVisible))
+          .toLowerCase();
+      final subtituloVisible =
+          sinTildes(_subtituloNuevo(a, tituloVisible)).toLowerCase();
+      final actor = sinTildes('${a['actor'] ?? ''}').toLowerCase();
+      // El monto SÍ es visible (badge de la derecha): se
+      // busca en su forma pintada y en su cifra.
+      double cupM = 0, usdM = 0;
+      if (a['_en_cola'] == true) {
+        cupM = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
+        usdM = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
+      } else if (_esCobroServidor(accionTxt)) {
+        final m = _montosDe(a);
+        cupM = m.$1;
+        usdM = m.$2;
+      }
+      // ACT-153 A-10: cada moneda entra al corpus SOLO si
+      // es > 0 — antes la cifra «0» de la moneda inactiva
+      // hacía que buscar «0» casara con toda fila con
+      // importe.
+      final montoCorpus = [
+        if (cupM > 0) '${fmtMonto(cupM)} ${cupM.toStringAsFixed(0)}',
+        if (usdM > 0) '${fmtMonto(usdM)} ${usdM.toStringAsFixed(0)}',
+      ].join(' ');
+      // F2F-03 (102-05): también el texto TRADUCIDO que la
+      // fila enseña (título de la acción y categoría), no
+      // solo el detalle crudo: buscar «entregas» u «otra»
+      // encuentra lo que la pantalla nombra así.
+      final traducido = tradCache.putIfAbsent(
+          accionTxt,
+          () => sinTildes(
+                  '${_tituloAccion(accionTxt)} '
+                  '${_etiquetaFiltro(_categoriaDe(accionTxt))}')
+              .toLowerCase());
+      final corpus = [nombreNorm, lineaVisible, subtituloVisible, actor, traducido, montoCorpus]
+          .join(' ');
+      // 1.50 (B4d-02): búsqueda por TOKENS (fusión
+      // F-TOK): cada palabra de la consulta debe estar en
+      // el corpus, en cualquier orden y campo — antes la
+      // frase completa tenía que caber en UN solo campo.
+      // ACT-153 R-04: los tokens son los de la pasada
+      // (calculados una vez arriba), no un split por ítem.
+      if (!tokens.every((t) => corpus.contains(t))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   String _isoDia(DateTime d) => isoDiaActividad(d);
@@ -2986,8 +3033,24 @@ class _ActividadScreenState extends State<ActividadScreen>
     final limite7 = sumarDiasIso(hoyStr, -6);
     final prefMes =
         '${ahoraF.year}-${ahoraF.month.toString().padLeft(2, '0')}';
+    // ACT-153 A-10: el conteo aplica TAMBIÉN la búsqueda y
+    // el filtro de ruta vigentes (el predicado compartido
+    // con la lista): antes contaba sin ellos y su cifra no
+    // casaba con el resultado al aplicar.
+    final q = sinTildes(_busqueda.trim()).toLowerCase();
+    final tokens = q.isEmpty
+        ? const <String>[]
+        : q
+            .split(_reEspaciosActividad)
+            .where((t) => t.isNotEmpty)
+            .toList();
+    final tradCache = <String, String>{};
+    final nombreCache = <int, String>{};
     var n = 0;
     for (final a in _items) {
+      if (!_pasaRutaYBusqueda(a, q, tokens, tradCache, nombreCache)) {
+        continue;
+      }
       if (f.tipo != 'todo' && _categoriaDe('${a['accion'] ?? ''}') != f.tipo) {
         continue;
       }
@@ -3002,7 +3065,8 @@ class _ActividadScreenState extends State<ActividadScreen>
           'ayer' => dia == ayerStr,
           '7dias' => dia.compareTo(limite7) >= 0,
           'mes' => dia.startsWith(prefMes),
-          'rango' => (f.rangoIni == null ||
+          'rango' => dia.isNotEmpty &&
+              (f.rangoIni == null ||
                   dia.compareTo(_isoDia(f.rangoIni!)) >= 0) &&
               (f.rangoFin == null ||
                   dia.compareTo(_isoDia(f.rangoFin!)) <= 0),
@@ -3057,12 +3121,16 @@ class _ActividadScreenState extends State<ActividadScreen>
     }
 
     var base = det.replaceAll('Venta anulada: ', '');
-    final mProd = RegExp(r'^(.*?)\s+x\d+').firstMatch(base);
-    if (mProd != null && mProd.group(1)!.trim().isNotEmpty) {
-      fila('Producto', mProd.group(1)!.trim());
+    // ACT-153 A-10: producto y cantidad salen del MISMO
+    // match ANCLADO: antes la cantidad venía de un
+    // RegExp(r'x(\d+)') sin ancla y un producto con
+    // «x»+dígitos en el nombre («Max100 x2») enseñaba
+    // «Cantidad: 100».
+    final mProdCant = RegExp(r'^(.*?)\s+x(\d+)').firstMatch(base);
+    if (mProdCant != null && mProdCant.group(1)!.trim().isNotEmpty) {
+      fila('Producto', mProdCant.group(1)!.trim());
     }
-    final mCant = RegExp(r'x(\d+)').firstMatch(base);
-    if (mCant != null) fila('Cantidad', mCant.group(1)!);
+    if (mProdCant != null) fila('Cantidad', mProdCant.group(2)!);
     // F2F-06 (102-07): comprador solo si hay nombre real o
     // el texto del servidor lo trae: «Cliente externo /
     // mostrador» era un comprador INVENTADO contra el propio
