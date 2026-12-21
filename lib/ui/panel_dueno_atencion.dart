@@ -322,11 +322,18 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
           for (final t in conPendiente.take(2)) lineaPendiente(t),
         ].join(' · ') +
         (conPendiente.length > 2 ? ' · …' : '') +
-        // P-GES-51: CAMPO-15 escrito en el contrato de la
-        // fila — el efectivo que cobró el propio dueño NO
-        // entra en «pendiente a entregar»: no se liquida a
-        // sí mismo.
-        ' · El dueño no se liquida a sí mismo (CAMPO-15)';
+        // 20×20 T3 · S01-217: el detalle CIERRA con los
+        // totales por moneda (ya calculados arriba y hasta
+        // hoy descartados) y la nota del dueño va en llano,
+        // sin la jerga «(CAMPO-15)».
+        ' · Total: ${<String>[
+          if (pendTotal > 0) '${fmtMonto(pendTotal)} CUP',
+          if (pendTotalUsd > 0) '${fmtMonto(pendTotalUsd)} USD',
+        ].join(' + ')}'
+        // P-GES-51: el efectivo que cobró el propio dueño
+        // NO entra en «pendiente a entregar»: no se
+        // liquida a sí mismo.
+        ' · El dueño no se liquida a sí mismo';
     pendientes.add(PendienteAtencionDato(
       destino: DestinoAtencion.arqueo,
       icono: Icons.payments_rounded,
