@@ -202,9 +202,17 @@ List<DiaHorario>? _diasDesdeFilas(dynamic filas) {
     final crudos = <DiaHorario>[];
     for (final e in filas) {
       final m = Map<String, dynamic>.from(e as Map);
-      final ds = (m['dia_semana'] as num?)?.toInt() ?? 1;
-      crudos.add(
-          DiaHorario.fromJson(m, _nombresDiasHorario[ds.clamp(1, 7)]));
+      // 20×20 T3 · S10 m034-01/m034-02: el día se valida
+      // ESTRICTO — un dia_semana ausente ya no se
+      // convierte en lunes ni uno fuera de rango se
+      // clamp a lunes/domingo: la FUENTE entera queda
+      // marcada inválida (null) y el cargador la trata
+      // como no-cargada, no como un horario disfrazado.
+      final dsCrudo = m['dia_semana'];
+      if (dsCrudo is! num) return null;
+      final ds = dsCrudo.toInt();
+      if (ds < 1 || ds > 7) return null;
+      crudos.add(DiaHorario.fromJson(m, _nombresDiasHorario[ds]));
     }
     return normalizarSemanaHorario(crudos);
   } catch (_) {
@@ -367,6 +375,13 @@ class _HorarioGymState extends State<HorarioGym> {
   // en silencio, y guardar con el conflicto pendiente lo
   // vuelve a declarar antes de la RPC.
   List<DiaHorario>? _conflictoServidor;
+  // 20×20 T3 · S10 m037b-02: el dueño eligió «Seguir con
+  // la mía» — el conflicto deja de ofrecer acciones pero
+  // la ELECCIÓN queda visible (banda de una línea) hasta
+  // que el guardado la consume; antes el aviso se
+  // ocultaba y nada recordaba que el servidor tiene otra
+  // versión.
+  bool _conflictoResueltoLocal = false;
   // 1.36 H-B3 (136-784): el error de validación/guardado
   // vive inline y señala el día implicado (con scroll
   // hasta su tarjeta y resaltado).
@@ -491,10 +506,29 @@ class _HorarioGymState extends State<HorarioGym> {
   Future<void> _usarVersionServidor() async {
     final delServidor = _conflictoServidor;
     if (delServidor == null) return;
+    // 20×20 T3 · S10 m035-02: usar la del servidor
+    // DESCARTA la edición en curso — con cambios sin
+    // guardar, primero se CONFIRMA el descarte (antes
+    // era un toque y el trabajo se perdía en silencio).
+    if (_hayCambios) {
+      final descarta = await DialogoApp.confirmar(
+        context,
+        titulo: 'Descartar tus cambios',
+        mensaje: 'Estás editando el horario y aún no has '
+            'guardado. Si usas la versión del servidor, '
+            'tus cambios se pierden.',
+        aceptar: 'Descartar y usar la del servidor',
+        cancelar: 'Seguir editando',
+        icono: Icons.warning_amber_rounded,
+        peligro: true,
+      );
+      if (!descarta || !mounted) return;
+    }
     setState(() {
       _dias = delServidor;
       _firmaCargada = _firmaActual;
       _conflictoServidor = null;
+      _conflictoResueltoLocal = false;
       _errorGuardado = null;
       _diaConError = null;
     });
@@ -667,6 +701,9 @@ class _HorarioGymState extends State<HorarioGym> {
       return;
     }
     _firmaCargada = _firmaActual;
+    // m037b-02: el guardado consume la elección «seguir
+    // con la mía» — la banda de aviso se apaga.
+    _conflictoResueltoLocal = false;
     // 1.50 (A9d-17): el guardado completado invalida toda
     // carga aún en vuelo (su foto es anterior a este dato).
     _genCarga++;
@@ -983,14 +1020,23 @@ class _HorarioGymState extends State<HorarioGym> {
                               const SizedBox(height: AppEspacio.sm),
                               Row(
                                 children: [
-                                  TextButton(
+                                  // m037b-02: las dos
+                                  // acciones ya no son dos
+                                  // TextButton iguales — la
+                                  // que descarta la edición
+                                  // va rellena y la de
+                                  // seguir, de texto.
+                                  FilledButton(
                                     onPressed: _usarVersionServidor,
                                     child: const Text(
                                         'Usar la del servidor'),
                                   ),
                                   TextButton(
-                                    onPressed: () => setState(() =>
-                                        _conflictoServidor = null),
+                                    onPressed: () => setState(() {
+                                      _conflictoServidor = null;
+                                      _conflictoResueltoLocal =
+                                          true;
+                                    }),
                                     child: const Text(
                                         'Seguir con la mía'),
                                   ),
@@ -998,6 +1044,31 @@ class _HorarioGymState extends State<HorarioGym> {
                               ),
                             ],
                           ),
+                        ),
+                      ],
+                      // m037b-02: la elección «seguir con
+                      // la mía» queda VISIBLE en una línea
+                      // mientras se edita, hasta guardar.
+                      if (_conflictoServidor == null &&
+                          _conflictoResueltoLocal) ...[
+                        const SizedBox(height: AppEspacio.sm),
+                        Row(
+                          children: [
+                            Icon(Icons.warning_amber_rounded,
+                                size: 16,
+                                color: AppColores.alertaTexto(
+                                    context)),
+                            const SizedBox(width: AppEspacio.xs),
+                            const Expanded(
+                              child: Text(
+                                'Estás editando tu versión: el '
+                                'servidor tiene otra más '
+                                'reciente y la tuya la '
+                                'sobrescribirá al guardar.',
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                       if (_errorGuardado != null) ...[
