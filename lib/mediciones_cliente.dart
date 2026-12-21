@@ -74,6 +74,38 @@ String? validarMedicion(Map<String, double> medidas) {
   return null;
 }
 
+/// 20×20 T3 · M-05: valida la fecha de una medición:
+/// formato ISO `YYYY-MM-DD` parseable y no posterior a
+/// hoy (Habana). null = válida. PURO.
+String? validarFechaMedicion(String fecha) {
+  final f = DateTime.tryParse(fecha);
+  if (f == null || fecha.length != 10) {
+    return 'La fecha de la medición no es válida: $fecha';
+  }
+  if (fecha.compareTo(hoyHabanaIso()) > 0) {
+    return 'La fecha de la medición no puede ser futura: $fecha';
+  }
+  return null;
+}
+
+/// 20×20 T3 · M-03: la lectura filtra EN ORIGEN — solo
+/// entran medidas con valor numérico finito y > 0 (la
+/// misma vara de deltasUltimaMedicion/serieMedicion):
+/// una medida en 0, vacía o ilegible no llega a
+/// pantalla como si fuera un dato. Y el orden de las
+/// claves es el canónico de [kMetricasMedicion]
+/// (M-02: la misma medición no cambia de orden al
+/// sincronizar). PURO.
+Map<String, dynamic> medidasLimpiasOrdenadas(
+    Map<dynamic, dynamic> crudas) {
+  final r = <String, dynamic>{};
+  for (final k in kMetricasMedicion.keys) {
+    final v = parseNumeroTolerante(crudas[k]);
+    if (v != null && v > 0 && v.isFinite) r[k] = v;
+  }
+  return r;
+}
+
 /// Registra una fila de medidas (inmutable) por la op
 /// `registrar_medicion_cliente`. Si el permiso se revoca con la op
 /// en cola, el servidor la rechaza de forma NO bloqueante (veredicto
@@ -89,6 +121,13 @@ Future<String> registrarMedicionCliente({
   if (clienteId <= 0) throw Exception('Cliente inválido');
   final error = validarMedicion(medidas);
   if (error != null) throw Exception(error);
+  // 20×20 T3 · M-05: la fecha de la medición se valida
+  // AQUÍ (formato ISO y no futura): una fecha inválida o
+  // de mañana encabezaba el resumen y los deltas como
+  // si fuera la medición actual.
+  final fecha = fechaHabana ?? hoyHabanaIso();
+  final errorFecha = validarFechaMedicion(fecha);
+  if (errorFecha != null) throw Exception(errorFecha);
   final medicionId = const Uuid().v4();
   final opUuid = const Uuid().v4();
   await LocalDb.instance.queueOp(
@@ -97,7 +136,7 @@ Future<String> registrarMedicionCliente({
     payload: {
       'medicion_id': medicionId,
       'cliente_id': clienteId,
-      'fecha_medicion': fechaHabana ?? hoyHabanaIso(),
+      'fecha_medicion': fecha,
       'medidas': medidas,
       'registrado_por': AuthService().telegramId,
     },
@@ -155,6 +194,10 @@ Future<bool> reemplazarMedicionPendiente({
   if (clienteId <= 0) throw Exception('Cliente inválido');
   final error = validarMedicion(medidas);
   if (error != null) throw Exception(error);
+  // M-05: la fecha también se valida al reemplazar.
+  final fecha = fechaHabana ?? hoyHabanaIso();
+  final errorFecha = validarFechaMedicion(fecha);
+  if (errorFecha != null) throw Exception(errorFecha);
   final db = LocalDb.instance;
   final d = await db.db;
   final medicionId = const Uuid().v4();
@@ -188,7 +231,7 @@ Future<bool> reemplazarMedicionPendiente({
       payload: {
         'medicion_id': medicionId,
         'cliente_id': clienteId,
-        'fecha_medicion': fechaHabana ?? hoyHabanaIso(),
+        'fecha_medicion': fecha,
         'medidas': medidas,
         'registrado_por': AuthService().telegramId,
       },
@@ -217,25 +260,19 @@ Future<List<Map<String, dynamic>>> medicionesClienteLocal(
     if (LocalDb.intTol(r['cliente_id']) != clienteId) continue;
     final id = '${r['id'] ?? r['medicion_id'] ?? ''}';
     if (id.isEmpty) continue;
-    // Corrección panel 1.13 (D4): el espejo baja la fila en
-    // columnas planas (peso_kg, fecha, ...) dentro de data, no
-    // como mapa 'medidas' ni 'fecha_medicion'. Sin reconstruir,
-    // una medición sincronizada se veía vacía en la pantalla.
-    const clavesMedida = [
-      'peso_kg',
-      'grasa_pct',
-      'pecho_cm',
-      'brazo_cm',
-      'cintura_cm',
-      'cadera_cm',
-      'muslo_cm',
-    ];
-    final medidasEspejo = r['medidas'] is Map
-        ? Map<String, dynamic>.from(r['medidas'] as Map)
-        : <String, dynamic>{
-            for (final k in clavesMedida)
-              if (r[k] != null) k: r[k],
-          };
+    // 20×20 T3 · M-02/M-03: la reconstrucción pasa por
+    // el filtro y el orden canónicos — la lista
+    // clavesMedida propia (grasa segunda, brazo antes
+    // que cintura) reordenaba la medición al
+    // sincronizar, y toda clave no-null entraba sin
+    // parsear (0 o ilegible llegaba a pantalla).
+    final medidasEspejo = medidasLimpiasOrdenadas(
+        r['medidas'] is Map
+            ? Map<String, dynamic>.from(r['medidas'] as Map)
+            : <String, dynamic>{
+                for (final k in kMetricasMedicion.keys)
+                  if (r[k] != null) k: r[k],
+              });
     porId[id] = {
       'medicion_id': id,
       'fecha_medicion': '${r['fecha_medicion'] ?? r['fecha'] ?? ''}',
@@ -244,6 +281,10 @@ Future<List<Map<String, dynamic>>> medicionesClienteLocal(
       // ventana de edición de 24 h en vez de la fecha plana.
       'creado_en': '${r['created_at'] ?? r['creada_en'] ?? ''}',
       'medidas': medidasEspejo,
+      // 20×20 T3 · M-04: el «Por:» también viaja en la
+      // rama espejo (la pendiente ya lo traía): tras
+      // sincronizar, la autoría no desaparece.
+      'registrado_por': r['registrado_por'],
       'espejado': true,
     };
   }
@@ -278,9 +319,12 @@ Future<List<Map<String, dynamic>>> medicionesClienteLocal(
       // desde la FECHA plana y una medición de las 23:00
       // «cumplía 24 h» a las 00:01.
       'creado_en': '${op['creada_ts'] ?? ''}',
-      'medidas': p['medidas'] is Map
+      // M-02/M-03: también la rama pendiente filtra y
+      // ordena en origen (antes copiaba el mapa tal
+      // cual, en el orden en que la op lo trajera).
+      'medidas': medidasLimpiasOrdenadas(p['medidas'] is Map
           ? Map<String, dynamic>.from(p['medidas'] as Map)
-          : <String, dynamic>{},
+          : const {}),
       // 1.36 H-C1 (136-561): la op SÍ trae quién registró
       // (registrado_por al encolar): la fila reconstruida
       // lo conserva y el «Por:» no sale vacío.

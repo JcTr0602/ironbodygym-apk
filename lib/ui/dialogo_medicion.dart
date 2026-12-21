@@ -22,8 +22,14 @@ class ResultadoDialogoMedicion {
   final Map<String, double> medidas;
   final String notas;
   final List<String> descartadas;
-  const ResultadoDialogoMedicion(
-      this.medidas, this.notas, this.descartadas);
+  // 20×20 T3 · S03-163: el TEXTO crudo de cada campo
+  // descartado — quien llama puede reabrir el diálogo
+  // con ese texto puesto para corregirlo sin teclear
+  // todo de nuevo.
+  final Map<String, String> descartadasTexto;
+  const ResultadoDialogoMedicion(this.medidas, this.notas,
+      this.descartadas,
+      [this.descartadasTexto = const {}]);
 }
 
 /// Diálogo único de medición. [campos] son las claves de
@@ -39,6 +45,11 @@ class DialogoMedicionUnificado extends StatefulWidget {
   final bool conNotas;
   final String notasIniciales;
   final String? ayuda;
+  // S03-163: textos crudos precargados (mandan sobre
+  // [iniciales]) y un error ya puesto al abrir — la
+  // reapertura para corregir lo descartado.
+  final Map<String, String> inicialesTexto;
+  final String? errorInicial;
 
   const DialogoMedicionUnificado({
     super.key,
@@ -49,6 +60,8 @@ class DialogoMedicionUnificado extends StatefulWidget {
     this.conNotas = false,
     this.notasIniciales = '',
     this.ayuda,
+    this.inicialesTexto = const {},
+    this.errorInicial,
   });
 
   @override
@@ -61,11 +74,13 @@ class _DialogoMedicionUnificadoState
   late final _ctrls = <String, TextEditingController>{
     for (final k in widget.campos)
       k: TextEditingController(
-          text: widget.iniciales[k]?.toString() ?? ''),
+          text: widget.inicialesTexto[k] ??
+              widget.iniciales[k]?.toString() ??
+              ''),
   };
   late final _notasCtrl =
       TextEditingController(text: widget.notasIniciales);
-  String? _error;
+  late String? _error = widget.errorInicial;
 
   @override
   void dispose() {
@@ -79,6 +94,7 @@ class _DialogoMedicionUnificadoState
   void _guardar() {
     final medidas = <String, double>{};
     final descartadas = <String>[];
+    final descartadasTexto = <String, String>{};
     for (final e in _ctrls.entries) {
       final txt = e.value.text.trim().replaceAll(',', '.');
       if (txt.isEmpty) continue;
@@ -87,6 +103,7 @@ class _DialogoMedicionUnificadoState
         medidas[e.key] = v;
       } else {
         descartadas.add(nombreMetrica(e.key));
+        descartadasTexto[e.key] = e.value.text;
       }
     }
     if (widget.exigePeso && !medidas.containsKey('peso_kg')) {
@@ -107,7 +124,8 @@ class _DialogoMedicionUnificadoState
       return;
     }
     Navigator.pop(context,
-        ResultadoDialogoMedicion(medidas, _notasCtrl.text, descartadas));
+        ResultadoDialogoMedicion(
+            medidas, _notasCtrl.text, descartadas, descartadasTexto));
   }
 
   @override

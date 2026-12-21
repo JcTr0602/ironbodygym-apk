@@ -182,6 +182,15 @@ bool medicionTieneMetricas(Medicion m) =>
     m.caderaCm != null ||
     m.grasaPct != null;
 
+/// 20×20 T3 · S03-170 + S03-175 PURO: la fila es tocable
+/// si trae métricas O notas — una «Medición sin medidas»
+/// con notas ya no es un registro fantasma intocable, y
+/// la nota truncada de la fila siempre se puede abrir
+/// entera en el detalle.
+bool medicionEsTocable(Medicion m) =>
+    medicionTieneMetricas(m) ||
+    (m.notas != null && m.notas!.isNotEmpty);
+
 class PestanaProgreso extends StatefulWidget {
   final String clienteId;
   final String nombreCliente;
@@ -828,7 +837,9 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
             : null,
         // 1.50 (B2b-14): sin ninguna métrica no hay detalle
         // que ver: la fila no es tocable.
-        onTap: medicionTieneMetricas(m) ? () => _verDetalle(m) : null,
+        // S03-170/175: con NOTAS sí hay detalle (fecha,
+        // autor y la nota entera): la fila es tocable.
+        onTap: medicionEsTocable(m) ? () => _verDetalle(m) : null,
       ),
     );
   }
@@ -909,21 +920,35 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     // perder los valores, no el uso tras el dispose).
     // 1.50 (B2b-11): el diálogo es el UNIFICADO de la casa
     // (dialogo_medicion.dart), el mismo que usa la tarjeta
-    // de Medidas de la ficha: 4 campos de siempre, notas y
-    // peso exigido, con los valores del existente precargados.
+    // de Medidas de la ficha, con los valores del existente
+    // precargados.
+    // 20×20 T3 · S03-176 + S03-185: el formulario enseña
+    // las SIETE métricas — pecho, cadera y grasa ya no
+    // viajan ocultos al editar: se ven, se corrigen, se
+    // vacían y pasan por validarMedicion como las demás.
+    // 20×20 T3 · S03-177: el peso se exige al CREAR o si
+    // la fila ya lo trae; editar una histórica sin peso
+    // ya no obliga a inventarlo.
+    final exigePesoEste =
+        existente == null || existente.pesoKg != null;
     final valores = await showDialog<ResultadoDialogoMedicion>(
       context: context,
       builder: (_) => DialogoMedicionUnificado(
         titulo: existente == null ? 'Nueva medición' : 'Editar medición',
-        campos: const ['peso_kg', 'cintura_cm', 'brazo_cm', 'muslo_cm'],
+        campos: kMetricasMedicion.keys.toList(),
         iniciales: {
           if (existente?.pesoKg != null) 'peso_kg': existente!.pesoKg!,
           if (existente?.cinturaCm != null)
             'cintura_cm': existente!.cinturaCm!,
           if (existente?.brazoCm != null) 'brazo_cm': existente!.brazoCm!,
           if (existente?.musloCm != null) 'muslo_cm': existente!.musloCm!,
+          if (existente?.pechoCm != null) 'pecho_cm': existente!.pechoCm!,
+          if (existente?.caderaCm != null)
+            'cadera_cm': existente!.caderaCm!,
+          if (existente?.grasaPct != null)
+            'grasa_pct': existente!.grasaPct!,
         },
-        exigePeso: true,
+        exigePeso: exigePesoEste,
         conNotas: true,
         notasIniciales: existente?.notas ?? '',
       ),
@@ -933,12 +958,13 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
 
     // El diálogo unificado ya parseó y validó peso y rangos
     // dentro (B2b-11): el flujo recibe doubles. La guarda de
-    // peso queda como red defensiva, no como validación.
+    // peso queda como red defensiva cuando el peso se
+    // exigía, no como validación.
     final peso = valores.medidas['peso_kg'];
     final cintura = valores.medidas['cintura_cm'];
     final brazo = valores.medidas['brazo_cm'];
     final muslo = valores.medidas['muslo_cm'];
-    if (peso == null) {
+    if (exigePesoEste && peso == null) {
       if (mounted) {
         mostrarSnack(context, 'El peso es requerido', significado: SignificadoChip.alerta);
       }
@@ -946,15 +972,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     }
     // 1.28 (M4-A12/R1M4-M17): el formulario aplica los
     // RANGOS cerrados de la casa (kMetricasMedicion) antes
-    // de llamar a la RPC — antes solo exigía peso > 0 y un
-    // peso de 900 kg o una cintura de 3 cm viajaban al
-    // servidor y reventaban allí (o quedaban guardados).
-    final medidasForm = <String, double>{
-      'peso_kg': peso,
-      if (cintura != null) 'cintura_cm': cintura,
-      if (brazo != null) 'brazo_cm': brazo,
-      if (muslo != null) 'muslo_cm': muslo,
-    };
+    // de llamar a la RPC.
+    // S03-176/185: el mapa es el del diálogo ENTERO (las
+    // 7 métricas visibles), sin reenvío oculto.
+    final medidasForm = Map<String, double>.from(valores.medidas);
     final errorRango = validarMedicion(medidasForm);
     if (errorRango != null) {
       if (mounted) {
@@ -991,15 +1012,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         eraPendiente = await reemplazarMedicionPendiente(
           clienteId: cidOps,
           medicionIdAnterior: existente.idCrudo ?? '',
-          medidas: {
-            ...medidasForm,
-            if (existente.grasaPct != null)
-              'grasa_pct': existente.grasaPct!,
-            if (existente.pechoCm != null)
-              'pecho_cm': existente.pechoCm!,
-            if (existente.caderaCm != null)
-              'cadera_cm': existente.caderaCm!,
-          },
+          // S03-176/185: sin reenvío oculto — el mapa
+          // del formulario ya trae las siete métricas
+          // tal como quedaron a la vista.
+          medidas: medidasForm,
         );
       } catch (e) {
         AppLog.error('progreso', 'guardar_medicion_ops_fallo',
@@ -1030,12 +1046,13 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
           .rpc('guardar_medicion_staff', params: {
         'p_cliente_id': widget.clienteId,
         'p_peso_kg': peso,
-        // v1.4.0: campos ocultos en la UI. Al editar se conservan los
-        // valores previos; al crear van en null (igual que antes).
-        'p_grasa_pct': existente?.grasaPct,
-        'p_pecho_cm': existente?.pechoCm,
+        // S03-176/185: pecho, cadera y grasa salen del
+        // formulario VISIBLE (valores.medidas), no de un
+        // reenvío oculto del existente.
+        'p_grasa_pct': valores.medidas['grasa_pct'],
+        'p_pecho_cm': valores.medidas['pecho_cm'],
         'p_cintura_cm': cintura,
-        'p_cadera_cm': existente?.caderaCm,
+        'p_cadera_cm': valores.medidas['cadera_cm'],
         'p_brazo_cm': brazo,
         'p_muslo_cm': muslo,
         'p_notas': notasStr.trim().isEmpty ? null : notasStr.trim(),

@@ -69,6 +69,10 @@ class TarjetaMedidas extends StatefulWidget {
 class _TarjetaMedidasState extends State<TarjetaMedidas> {
   List<Map<String, dynamic>> _medidas = [];
   bool _cargando = true;
+  // 20×20 T3 · S03-160: versión de la foto aceptada por
+  // didUpdateWidget — una carga en vuelo con la versión
+  // vieja no pisa la foto nueva al volver.
+  int _versionFoto = 0;
   // 1.36 H-B2 (136-554): fallo de carga visible con reintento
   // (antes un error de lectura dejaba la tarjeta en «sin
   // medidas» o cargando para siempre).
@@ -142,6 +146,9 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
                 '${ultimaLocal['creado_en'] ?? ''}');
       }
       if (aceptar) {
+        // S03-160: la foto aceptada sube la versión —
+        // cualquier _cargar en vuelo queda viejo.
+        _versionFoto++;
         setState(() {
           _medidas = nuevas;
           _cargando = false;
@@ -151,10 +158,16 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
   }
 
   Future<void> _cargar() async {
+    // 20×20 T3 · S03-160: una carga que vuelve tarde NO
+    // pisa una foto más nueva ya aceptada por
+    // didUpdateWidget durante la espera — la versión de
+    // la foto manda: si cambió mientras se cargaba, el
+    // resultado viejo se descarta.
+    final versionAlSalir = _versionFoto;
     // 1.36 H-B2 (136-554): try/catch con EstadoError+reintento.
     try {
       final m = await medicionesClienteLocal(widget.clienteId);
-      if (mounted) {
+      if (mounted && versionAlSalir == _versionFoto) {
         setState(() {
           _medidas = m;
           _cargando = false;
@@ -162,7 +175,7 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && versionAlSalir == _versionFoto) {
         setState(() {
           _cargando = false;
           _errorCarga = true;
@@ -198,17 +211,37 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
     // 1.50 (B2b-11): el diálogo es el UNIFICADO de la casa
     // (dialogo_medicion.dart), el mismo que usa Progreso:
     // las 7 métricas, sin notas y sin peso exigido.
-    final res = await showDialog<ResultadoDialogoMedicion>(
-      context: context,
-      builder: (ctx) => DialogoMedicionUnificado(
-        titulo: 'Registrar medida',
-        campos: kMetricasMedicion.keys.toList(),
-        ayuda: 'Escribe al menos una medida. Las filas no se '
-            'editan: si te equivocas, registra otra fila '
-            'corregida.',
-      ),
-    );
-    if (res == null || !mounted) return;
+    // 20×20 T3 · S03-163: si algún campo no parseó, el
+    // diálogo se REABRE con todo lo tecleado (lo válido
+    // como valor y lo descartado como texto crudo) y el
+    // error puesto — corregir es tocar solo el campo
+    // malo, no reteclear la medición entera ni perder
+    // lo que sí valía en un aviso sin recuperación.
+    ResultadoDialogoMedicion? res;
+    var iniciales = const <String, double>{};
+    var inicialesTexto = const <String, String>{};
+    String? errorInicial;
+    while (true) {
+      res = await showDialog<ResultadoDialogoMedicion>(
+        context: context,
+        builder: (ctx) => DialogoMedicionUnificado(
+          titulo: 'Registrar medida',
+          campos: kMetricasMedicion.keys.toList(),
+          iniciales: iniciales,
+          inicialesTexto: inicialesTexto,
+          errorInicial: errorInicial,
+          ayuda: 'Escribe al menos una medida. Las filas no se '
+              'editan: si te equivocas, registra otra fila '
+              'corregida.',
+        ),
+      );
+      if (res == null || !mounted) return;
+      if (res.descartadas.isEmpty) break;
+      iniciales = res.medidas;
+      inicialesTexto = res.descartadasTexto;
+      errorInicial = 'No se guardó: ${res.descartadas.join(', ')}'
+          ' — corrige el valor o déjalo vacío.';
+    }
     final medidas = res.medidas;
     final descartadas = res.descartadas;
     if (medidas.isEmpty && descartadas.isNotEmpty) {
