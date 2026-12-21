@@ -4293,7 +4293,11 @@ class _ColaScreenState extends State<ColaScreen> {
         error: error,
         codigoError: '${op['codigo_error'] ?? ''}',
         hayInternet: _hayInternet,
-        esDueno: _esDueno);
+        esDueno: _esDueno,
+        // 1.53 (D7-1): sin veredicto del servidor guardado,
+        // la op en revisión murió en este teléfono.
+        sinVeredictoServidor:
+            '${op['resultado_servidor'] ?? ''}'.isEmpty);
     final mostrarExpl = error.isNotEmpty ||
         estado == 'rechazada' ||
         estado == 'necesita_revision';
@@ -4557,7 +4561,11 @@ class _ColaScreenState extends State<ColaScreen> {
         error: '${op['error'] ?? ''}',
         codigoError: '${op['codigo_error'] ?? ''}',
         hayInternet: _hayInternet,
-        esDueno: _esDueno);
+        esDueno: _esDueno,
+        // 1.53 (D7-1): sin veredicto del servidor guardado,
+        // la op en revisión murió en este teléfono.
+        sinVeredictoServidor:
+            '${op['resultado_servidor'] ?? ''}'.isEmpty);
     // 1.39 (GD-06): si la op es de dinero, la fila dice
     // de quién y cuánto ANTES del motivo: el contexto va
     // en la primera línea del subtítulo.
@@ -5650,7 +5658,14 @@ class _ColaScreenState extends State<ColaScreen> {
                                           codigoError:
                                               '${op['codigo_error'] ?? ''}',
                                           hayInternet: _hayInternet,
-                                          esDueno: _esDueno);
+                                          esDueno: _esDueno,
+                                          // 1.53 (D7-1): sin
+                                          // veredicto del
+                                          // servidor, la op en
+                                          // revisión murió aquí.
+                                          sinVeredictoServidor:
+                                              '${op['resultado_servidor'] ?? ''}'
+                                                  .isEmpty);
                                       return Padding(
                                         padding: const EdgeInsets.only(
                                             top: AppEspacio.xs),
