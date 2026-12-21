@@ -240,19 +240,25 @@ class PermisosEntrenador {
 
     // 2. Intentar refrescar desde Supabase
     try {
-      // Autoauditoría 1.22 #2: con timeout (12 s). Home espera
+      // Autoauditoría 1.22 #2: con timeout. Home espera
       // cargar() en _verificarPermisos para expulsar a un
       // suspendido o no habilitado: con la conexión colgada la
       // RPC no devolvía nunca, ningún catch resolvía (un cuelgue
       // no es un error) y la verificación jamás corría en la
       // sesión. Con el corte se cae al catch y manda la foto de
       // la caché por usuario del paso 1 (fail-closed sin foto).
+      // 20×20 T4 · M04-02: el corte baja de 12 s a ~4 s — la
+      // caché del paso 1 ya dejó una foto usable y Home no
+      // puede esperar 12 s con la red colgada para correr su
+      // verificación; el refresco inmediato al volver a la
+      // app (didChangeAppLifecycleState) sigue trayendo la
+      // foto fresca en cuanto haya red.
       final res = await Supabase.instance.client
           .rpc('obtener_mis_permisos')
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 4));
       final data = Map<String, dynamic>.from(res as Map);
       // 1.28 (M5-A1 ★/R3M5-H02): la sesión pudo CAMBIAR
-      // durante la espera de la RPC (hasta 12 s): si el
+      // durante la espera de la RPC (hasta ~4 s, M04-02): si el
       // usuario de ahora no es el capturado al inicio,
       // esta foto NO se aplica ni se persiste — aterrizaba
       // sobre la sesión nueva (en memoria y en prefs, cuyas
