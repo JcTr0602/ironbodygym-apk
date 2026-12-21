@@ -178,7 +178,7 @@ String mensajeDatosTransferencia({
   final titularTxt =
       titular.trim().isNotEmpty ? ' (titular: ${titular.trim()})' : '';
   final movilTxt = movil.trim().isNotEmpty
-      ? 'Confirma tu pago al móvil ${movil.trim()}. '
+      ? 'Confirma tu pago al móvil ${movil.trim()}.'
       : '';
   // 1.38 (ARGON-137 B6): sin monto definido aún (p. ej.
   // el período Personalizado recién elegido, todavía sin
@@ -189,9 +189,13 @@ String mensajeDatosTransferencia({
       montoTxt.trim().isEmpty ? '' : ' ($montoTxt CUP)';
   // 1.39 G-E-04: todo mensaje automático al cliente cierra con
   // la línea oficial (regla de Jc 2026-11-01).
+  // 20×20 T3 · S05-102: el mensaje sale en LÍNEAS, no en
+  // un solo párrafo — destino, confirmación e IMPORTANTE
+  // se leen por separado en el WhatsApp del cliente.
   return 'Iron Body Gym: paga tu $concepto$montoParte por '
-      'Transfermóvil/Enzona $destino$titularTxt. '
-      '${movilTxt}IMPORTANTE: activa la opción para que se vea '
+      'Transfermóvil/Enzona $destino$titularTxt.'
+      '${movilTxt.isEmpty ? '' : '\n$movilTxt'}'
+      '\nIMPORTANTE: activa la opción para que se vea '
       'tu número y así verificamos el pago.'
       '$lineaMensajeAutomatico';
 }
@@ -364,7 +368,8 @@ class TarjetaDatosTransferir extends StatelessWidget {
   }
 
   Widget _filaTarjeta(BuildContext context, String etiqueta,
-      String valor) {
+      String valor,
+      {required bool copiable}) {
     final digitos = valor.replaceAll(RegExp(r'[^0-9]'), '');
     return Padding(
       padding: const EdgeInsets.only(top: AppEspacio.sm),
@@ -391,8 +396,14 @@ class TarjetaDatosTransferir extends StatelessWidget {
             // (BANDEC/BPA) en el tooltip y en el aviso —
             // no un genérico «Número» (032).
             tooltip: 'Copiar número de la tarjeta $etiqueta',
-            onPressed: () =>
-                _copiar(context, digitos, 'Tarjeta $etiqueta'),
+            // 20×20 T3 · S05-98: con la tarjeta INVÁLIDA
+            // (motivos presentes), copiar queda APAGADO —
+            // nada se copia desde una tarjeta no válida;
+            // antes los motivos se pintaban pero no
+            // llegaban a esta fila.
+            onPressed: copiable
+                ? () => _copiar(context, digitos, 'Tarjeta $etiqueta')
+                : null,
           ),
         ],
       ),
@@ -447,9 +458,11 @@ class TarjetaDatosTransferir extends StatelessWidget {
                 ],
               ),
               if (bandec.trim().isNotEmpty)
-                _filaTarjeta(context, 'BANDEC', bandec),
+                _filaTarjeta(context, 'BANDEC', bandec,
+                    copiable: motivos.isEmpty),
               if (bpa.trim().isNotEmpty)
-                _filaTarjeta(context, 'BPA', bpa),
+                _filaTarjeta(context, 'BPA', bpa,
+                    copiable: motivos.isEmpty),
               if (titular.trim().isNotEmpty) ...[
                 const SizedBox(height: AppEspacio.sm),
                 Text('Titular: ${titular.trim()}',
@@ -462,10 +475,30 @@ class TarjetaDatosTransferir extends StatelessWidget {
                 // un DATO DE PAGO, no texto accesorio — va
                 // con el mismo peso que los números de
                 // tarjeta (032).
-                Text('Móvil para confirmar: ${movil.trim()}',
-                    style: AppTexto.subtitulo.copyWith(
-                        color: AppColores.textoSobreOscuro,
-                        letterSpacing: 1.0)),
+                // 20×20 T3 · S05-99: el móvil se puede
+                // COPIAR como los números de tarjeta (con
+                // la tarjeta válida) y ya no va apretado
+                // con letterSpacing en una sola línea.
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                          'Móvil para confirmar: ${movil.trim()}',
+                          style: AppTexto.subtitulo.copyWith(
+                              color: AppColores.textoSobreOscuro)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      color: AppColores.textoSobreOscuroSuave,
+                      tooltip: 'Copiar móvil de confirmación',
+                      onPressed: motivos.isEmpty
+                          ? () => _copiar(context,
+                              movil.replaceAll(RegExp(r'[^0-9]'), ''),
+                              'Móvil de confirmación')
+                          : null,
+                    ),
+                  ],
+                ),
               ],
               // 1.50 B3-12: los motivos de invalidez, en la
               // tarjeta misma (no tras tocar Enviar).
@@ -516,11 +549,18 @@ class TarjetaDatosTransferir extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: AppEspacio.xs),
               child: Text(
-                motivos.isNotEmpty
-                    ? 'Corrige los datos en Administración → '
-                        'Datos bancarios para poder enviarlos.'
-                    : 'El cliente no tiene un móvil válido en '
+                // 20×20 T3 · S05-100: la explicación nombra
+                // TODAS las causas del bloqueo, no solo la
+                // primera (antes, con datos inválidos y
+                // teléfono malo a la vez, solo salía una).
+                [
+                  if (motivos.isNotEmpty)
+                    'Corrige los datos en Administración → '
+                        'Datos bancarios para poder enviarlos.',
+                  if (telInvalido)
+                    'El cliente no tiene un móvil válido en '
                         'su ficha: no se le pueden enviar los datos.',
+                ].join(' '),
                 style: AppTexto.metadato.copyWith(
                     color: AppColores.alertaTexto(context)),
               ),

@@ -592,10 +592,17 @@ String? escalonTextoPreview(String? escalon,
 /// tarjeta de WhatsApp): una divergencia entre copias enviaría
 /// un método distinto según la pantalla. Una sola derivación,
 /// con el mismo operando de siempre (payload['metodo']).
+/// 20×20 T3 · S05-89 + M07-04: el método se nombra por su
+/// nombre REAL (cortesía y promo incluidos); lo
+/// desconocido es «Otros», nunca «Efectivo» por descarte.
 String metodoTextoPreview(Map<String, dynamic> payload) =>
-    '${payload['metodo'] ?? ''}' == 'transferencia'
-        ? 'Transferencia'
-        : 'Efectivo';
+    switch ('${payload['metodo'] ?? ''}') {
+      'transferencia' => 'Transferencia',
+      'efectivo' => 'Efectivo',
+      'cortesia' => 'Cortesía (regalo)',
+      'promo' => 'Promoción',
+      _ => 'Otros',
+    };
 
 String periodoTextoPreview(Map<String, dynamic> payload) {
   final periodo = '${payload['periodo'] ?? ''}';
@@ -615,7 +622,16 @@ String periodoTextoPreview(Map<String, dynamic> payload) {
       return dias > 0 ? 'Personalizado ($dias días)' : 'Personalizado';
     default:
       if (periodo.startsWith('tipo:')) {
+        // 20×20 T3 · S05-94: el tipo se nombra por su
+        // nombre real (_tipo_nombre, que el payload ya
+        // trae) — antes todo tipo caía a «Personalizado»
+        // y el nombre se perdía.
+        final nombreTipo =
+            (payload['_tipo_nombre'] as String?)?.trim() ?? '';
         final dias = _diasPayload(payload['dias']);
+        if (nombreTipo.isNotEmpty) {
+          return dias > 0 ? '$nombreTipo ($dias días)' : nombreTipo;
+        }
         return dias > 0 ? 'Personalizado ($dias días)' : 'Personalizado';
       }
       return periodo;
@@ -658,12 +674,19 @@ String textoReciboCobroWa({
   // compartida lineaMensajeAutomatico (trae su propio
   // salto doble inicial): el literal duplicado podía
   // divergir de la línea oficial sin que nadie lo notara.
+  // 20×20 T3 · S05-92 + S05-94: sin vencimiento, la línea
+  // no sale (antes «vence el .» con el literal vacío); y
+  // no dice «mensualidad» de todo período: nombra el
+  // período real del pago.
+  final lineaVencimiento = vencimientoTxt.trim().isEmpty
+      ? ''
+      : '✅ Tu ${periodoTxt.isEmpty ? 'pago' : periodoTxt} vence el $vencimientoTxt.\n';
   return '🧾 *Recibo de pago — Iron Body Gym*\n'
       'Hola, $primerNombre. Confirmamos tu pago:\n'
       '💰 Monto: $montoTxt\n'
       '💳 Método: $metodoTxt\n'
       '📅 Período: $periodoTxt\n'
-      '✅ Tu mensualidad vence el $vencimientoTxt.\n'
+      '$lineaVencimiento'
       '¡Gracias por entrenar con nosotros! 💪'
       '$lineaMensajeAutomatico';
 }
@@ -1146,6 +1169,13 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         vencRaw.length >= 10 ? fmtFecha(vencRaw) : vencRaw,
   );
 
+  // S05-95: la fecha que estampa la TARJETA es la del
+  // pago (payload), la misma que el recibo enseña; solo
+  // sin fecha de pago legible se cae a hoy.
+  final fechaPagoCruda = '${payload['fecha'] ?? ''}';
+  final fechaPagoTarjeta =
+      fechaPagoCruda.length >= 10 ? fechaPagoCruda.substring(0, 10) : hoyHabanaIso();
+
   final resultado = await Navigator.of(context).push<String>(
     RutaIron(
       builder: (_) => ConfirmacionCobroScreen(
@@ -1190,11 +1220,15 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         // de estampar «PAGADO»: sin cliente, método, importe
         // válido o vencimiento legible, la tarjeta no se
         // ofrece (null), nunca sale un documento a medias.
+        // 20×20 T3 · S05-95: la tarjeta estampa la fecha
+        // DEL PAGO (la del payload, que el recibo enseña),
+        // no la de hoy — un pago retrofechado enseñaba
+        // dos fechas distintas en recibo y tarjeta.
         tarjetaWa: erroresDatosTarjetaRecibo(
           cliente: nombreCliente,
           metodo: metodoTextoPreview(payload),
           total: monto.toDouble(),
-          fechaIso: hoyHabanaIso(),
+          fechaIso: fechaPagoTarjeta,
           pagadoHastaIso:
               vencRaw.length >= 10 ? vencRaw.substring(0, 10) : vencRaw,
         ).isNotEmpty
@@ -1203,7 +1237,7 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
                 cliente: nombreCliente,
                 concepto: periodoTextoPreview(payload),
                 metodo: metodoTextoPreview(payload),
-                fechaIso: hoyHabanaIso(),
+                fechaIso: fechaPagoTarjeta,
                 total: monto.toDouble(),
                 pagadoHastaIso: vencRaw.length >= 10
                     ? vencRaw.substring(0, 10)
@@ -1223,6 +1257,10 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
             telefonoWa: telefonoCliente, clienteId: clienteId)) {
           'agregar_telefono' => AccionExtraConfirmacion(
               texto: 'Agregar teléfono y enviar recibo',
+              // S05-96: tras agregar el teléfono y abrir
+              // WhatsApp, la acción ya no ofrece agregar
+              // lo que ya se agregó.
+              textoTrasUso: 'Teléfono guardado · enviar de nuevo',
               icono: Icons.phone_rounded,
               alPulsar: () async {
                 final tel = await dialogoAgregarTelefono(

@@ -75,10 +75,18 @@ class AccionExtraConfirmacion {
   final IconData icono;
   final VoidCallback alPulsar;
 
+  /// 20×20 T3 · S05-96: rótulo que sustituye a [texto]
+  /// cuando la acción ya se ejecutó una vez (p. ej.
+  /// «Agregar teléfono y enviar recibo» pasa a «Enviar
+  /// recibo por WhatsApp» cuando el teléfono ya quedó
+  /// guardado). Null = el rótulo no cambia.
+  final String? textoTrasUso;
+
   const AccionExtraConfirmacion({
     required this.texto,
     required this.icono,
     required this.alPulsar,
+    this.textoTrasUso,
   });
 }
 
@@ -432,6 +440,9 @@ class _ConfirmacionOperacionScreenState
   // primera).
   bool _deshaciendo = false;
   bool _deshecho = false;
+  // 20×20 T3 · S05-96: la acción extra ya se ejecutó —
+  // su rótulo pasa a textoTrasUso si la acción lo trae.
+  bool _extraUsada = false;
 
   /// DIN2-5-13 (1.49): la comprobación del estado de la op
   /// aún no resolvió — la zona del deshacer enseña su
@@ -991,8 +1002,21 @@ class _ConfirmacionOperacionScreenState
                       width: double.infinity,
                       child: ElevatedButton.icon(
                         icon: Icon(widget.accionExtra!.icono),
-                        label: Text(widget.accionExtra!.texto),
-                        onPressed: widget.accionExtra!.alPulsar,
+                        // S05-96: tras ejecutarla, la
+                        // acción enseña su rótulo de «ya
+                        // hecha» si lo trae.
+                        label: Text(_extraUsada &&
+                                widget.accionExtra!.textoTrasUso != null
+                            ? widget.accionExtra!.textoTrasUso!
+                            : widget.accionExtra!.texto),
+                        onPressed: () {
+                          widget.accionExtra!.alPulsar();
+                          if (widget.accionExtra!.textoTrasUso !=
+                                  null &&
+                              !_extraUsada) {
+                            setState(() => _extraUsada = true);
+                          }
+                        },
                       ),
                     ),
                   ),

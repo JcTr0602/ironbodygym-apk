@@ -1045,8 +1045,12 @@ class _VentaSuplementoScreenState
       // viejo el comprobante le iba a otra persona.
       final waEfectivo = cli != null ? telefonoEfectivoWa(cli) : '';
       if (waEfectivo.isNotEmpty) waNum = waEfectivo;
-      if (conPromo) {
-        final hastaActual = '${cli?['pagado_hasta'] ?? ''}'.trim();
+      if (conPromo && cli != null) {
+        // 20×20 T3 · S09 m036-03: el vencimiento de la
+        // promo solo se promete con la FICHA delante —
+        // sin ficha en el espejo (cli == null) el recibo
+        // no inventa una fecha que nada respalda.
+        final hastaActual = '${cli['pagado_hasta'] ?? ''}'.trim();
         nuevoVencimiento =
             previewHasta(hastaActual.isEmpty ? null : hastaActual, 1);
       }

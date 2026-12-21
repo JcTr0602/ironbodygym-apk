@@ -5223,6 +5223,11 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     final nombre = c != null ? nombreDe(c) : 'Cliente $cid';
     final monto = (p['monto'] as num?)?.toDouble() ?? 0;
     if (monto <= 0) continue;
+    // 20×20 T3 · M07-03: sin cobrador conocido, la línea
+    // «Cobrado por:» no sale vacía (la rama de cola ya lo
+    // omitía; el espejo la imprimía siempre).
+    final cobradoPorRecibo =
+        (p['registrado_por'] ?? '').toString().trim();
     avisos.add({
       'tipo': 'recibo',
       'cliente_id': cid,
@@ -5234,7 +5239,7 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
           'Cliente: $nombre\n'
           'Monto: ${fmtMonto(monto)} CUP\n'
           'Fecha: $hoy\n'
-          'Cobrado por: ${p['registrado_por'] ?? ''}$lineaMensajeAutomatico'.trim(),
+          '${cobradoPorRecibo.isEmpty ? '' : 'Cobrado por: $cobradoPorRecibo\n'}$lineaMensajeAutomatico'.trim(),
     });
   }
 
@@ -5466,17 +5471,25 @@ String textoReciboPago({
   // 1.36 H-C3 (136-1057, GF-094): un método desconocido se
   // rotula «Otros», no «Efectivo» (un recibo no puede
   // afirmar un método que no fue).
+  // 20×20 T3 · M07-04: «promo» se rotula «Promoción»,
+  // como en el estado de cuenta — no «Otros».
   final metodoTxt = metodo == 'transferencia'
       ? 'Transferencia'
       : metodo == 'cortesia'
           ? 'Cortesía (regalo)'
-          : metodo == 'efectivo'
-              ? 'Efectivo'
-              : 'Otros';
+          : metodo == 'promo'
+              ? 'Promoción'
+              : metodo == 'efectivo'
+                  ? 'Efectivo'
+                  : 'Otros';
   final vigente = (vigenteHastaIso ?? '').trim();
   final lineaVigente = vigente.isEmpty
       ? ''
       : '✅ Vigente hasta: ${fmtFecha(vigente)}\n';
+  // M07-03: sin cobrador, la línea no sale vacía.
+  final lineaCobradoPor = cobradoPor.trim().isEmpty
+      ? ''
+      : '🙋 Cobrado por: $cobradoPor\n';
   return ('🧾 *Recibo de pago*\n'
           '🏋️ *Iron Body Gym*\n'
           '━━━━━━━━━━━━\n'
@@ -5485,8 +5498,8 @@ String textoReciboPago({
           '💳 Método: $metodoTxt\n'
           '📆 Fecha: ${fmtFecha(fechaIso)}\n'
           '$lineaVigente'
-          '🙋 Cobrado por: $cobradoPor'
-          '$lineaMensajeAutomatico')
+          '$lineaCobradoPor'
+          '${lineaMensajeAutomatico.trim()}')
       .trim();
 }
 
@@ -5943,7 +5956,12 @@ String textoEstadoCuenta({
   }
 
   final ventasOrd = recientes(ventas)
-      .where((v) => v['anulada'] != 1 && v['anulada'] != true)
+      // 20×20 T3 · M07-02: el filtro usa el predicado
+      // CANÓNICO esVentaSuplementoAnulada (cubre también
+      // `anulado` con flagTol y estado 'anulada') — el
+      // crudo `anulada != 1/true` dejaba aparecer una
+      // venta anulada por estado en el estado de cuenta.
+      .where((v) => !esVentaSuplementoAnulada(v))
       .toList();
   b
     ..writeln()

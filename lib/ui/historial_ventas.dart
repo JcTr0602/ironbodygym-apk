@@ -1180,12 +1180,21 @@ class _HistorialVentasScreenState
       nombreComprador: '${v['comprador_nombre'] ?? 'Cliente'}',
       fechaIso: '${v['fecha'] ?? ''}',
       conPromo: ventaConPromo(v),
-      esFiado: v['es_fiado'] == 1 || v['es_fiado'] == true,
+      // 20×20 T3 · S09 m129-03: el fiado se juzga con el
+      // predicado tolerante de la casa (flagTol: también
+      // '1'/'true' en texto), no con la comparación cruda
+      // que dejaba un fiado marcado en texto como venta
+      // pagada en el recibo.
+      esFiado: LocalDb.flagTol(v['es_fiado']),
       metodo: metodo.isEmpty ? null : metodo,
       vendedor: nombreVendedorVentaSuplemento(v),
     );
-    final cid = (v['cliente_id'] as num?)?.toInt() ??
-        (v['fiado_cliente_id'] as num?)?.toInt();
+    // m129-03 + m131a-01: el cliente sale del
+    // NORMALIZADOR (enteroTolerante) — el cast crudo
+    // `as num?` devolvía null con el id en texto y el
+    // recibo no precargaba un móvil que la ficha sí
+    // conoce.
+    final cid = nv.clienteId;
     // 1.32 (D-6, familia teléfono efectivo): el recibo se
     // pre-rellena desde el teléfono EFECTIVO (movil primero),
     // no desde el `telefono` crudo (que en el migrado es el
