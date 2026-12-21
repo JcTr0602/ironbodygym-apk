@@ -814,6 +814,50 @@ VestidoImporte vestidoImporteActividad(Map<String, dynamic> a) {
   return VestidoImporte.sinCobro;
 }
 
+/// ACT-153 P-04: ¿esta fila puede derivar su «pagado
+/// hasta»? Solo cobros PUBLICADOS con vencimiento propio:
+/// nunca en cola (su pago aún no está en el espejo:
+/// derivarlo daría el vencimiento del pago ANTERIOR, que
+/// sería mentira), ni fiados, ni anuladas, ni la fila de
+/// anulación, ni diarios (no dejan periodo pagado), ni
+/// ventas sueltas, ni saldar fiado, ni el mes gratis de
+/// promo. La lista NO decide por tipo a mano qué cobros
+/// derivan: dentro de los cobros, manda la derivación
+/// (pagadoHastaDeAquelCobro) — si devuelve fecha, se
+/// pinta; si no, no. Pura.
+bool derivaPagadoHastaActividad(Map<String, dynamic> a) {
+  if (a['_en_cola'] == true || a['_anulada'] == true) return false;
+  if (esFiadoActividad(a)) return false;
+  final acc = '${a['accion'] ?? ''}'.toLowerCase();
+  if (!esCobroServidor(acc)) return false;
+  if (acc.contains('diario') ||
+      acc.contains('saldar') ||
+      acc.contains('anular')) {
+    return false;
+  }
+  if (acc.startsWith('venta_')) return false;
+  if ('${a['detalle'] ?? ''}'.toLowerCase().contains('mes gratis')) {
+    return false;
+  }
+  return true;
+}
+
+/// ACT-153 P-04: el segmento de L3 con el «pagado hasta»
+/// resuelto en la carga: «Pagado hasta 12 ene», con el año
+/// solo si difiere del año en curso. '' si la fecha no se
+/// puede leer (la fila no pinta nada: sin placeholder).
+/// Pura.
+String segmentoPagadoHastaActividad(String iso, int anioEnCurso) {
+  final f = DateTime.tryParse(iso);
+  if (f == null) return '';
+  const meses = [
+    'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+    'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+  ];
+  final base = 'Pagado hasta ${f.day} ${meses[f.month - 1]}';
+  return f.year != anioEnCurso ? '$base ${f.year}' : base;
+}
+
 /// ACT-153 P-09: ¿la fila es una op en cola CON PROBLEMA
 /// (error al subir / a revisar / rechazada)? Esas ops NO
 /// suman en ningún total: hasta la 1.52 la valoración de la
@@ -1906,6 +1950,46 @@ class _ActividadScreenState extends State<ActividadScreen>
         }
       }
     }
+    // ACT-153 P-04: el «pagado hasta» de la fila se resuelve
+    // AQUÍ, en la carga — nunca al pintar. Para cada cobro
+    // publicado derivable (derivaPagadoHastaActividad), la
+    // consulta indexada por cliente_id que ya usa el
+    // detalle, con la lista de pagos cacheada por cliente y
+    // la derivación cacheada por (cliente, día, identidad
+    // del cobro): dos cobros del mismo cliente y día
+    // cuestan UNA consulta, y la identidad (A-04) sigue
+    // mandando por fila. Si la derivación no devuelve
+    // fecha, la fila no pinta nada (sin placeholder).
+    try {
+      final cachePagos = <int, List<Map<String, dynamic>>>{};
+      final cacheHasta = <String, String?>{};
+      for (final a in lista) {
+        if (!derivaPagadoHastaActividad(a)) continue;
+        final cid = _clienteIdDe(a);
+        if (cid == null) continue;
+        final tsCobro = '${a['ts'] ?? ''}';
+        final dia =
+            tsCobro.length >= 10 ? tsCobro.substring(0, 10) : tsCobro;
+        final claveCache = '$cid|$dia|${a['op_uuid'] ?? ''}';
+        if (!cacheHasta.containsKey(claveCache)) {
+          final pagos = cachePagos[cid] ??= await LocalDb.instance
+              .mirrorFiltrado('pagos', {'cliente_id': cid});
+          cacheHasta[claveCache] = pagadoHastaDeAquelCobro(
+            pagosCliente: pagos,
+            fechaCobroIso: tsCobro,
+            pagadoHastaActual: '${porId[cid]?['pagado_hasta'] ?? ''}',
+            opUuidCobro: '${a['op_uuid'] ?? ''}',
+          );
+        }
+        final hasta = cacheHasta[claveCache];
+        if (hasta != null && hasta.isNotEmpty) {
+          a['_pagado_hasta'] = hasta;
+        }
+      }
+    } catch (_) {
+      // Sin derivación no se pinta nada: la fila sigue
+      // completa con el resto de sus líneas.
+    }
     // (El precómputo de montos del feed vive arriba, antes
     // de la fusión: la deduplicación de ACT-IMPL-3 lo usa.)
     // v1.4.1 (Pieza 7): serie diaria para el mini gráfico.
@@ -2800,6 +2884,9 @@ class _ActividadScreenState extends State<ActividadScreen>
           pagosCliente: pagosPrev,
           fechaCobroIso: '${a['ts'] ?? ''}',
           pagadoHastaActual: '${cliPrev?['pagado_hasta'] ?? ''}',
+          // ACT-153 A-04: la identidad del cobro, para no
+          // certificar el vencimiento de otro pago del día.
+          opUuidCobro: '${a['op_uuid'] ?? ''}',
         );
         tarjetaViable = erroresDatosTarjetaRecibo(
           cliente: titulo,
@@ -3064,6 +3151,8 @@ class _ActividadScreenState extends State<ActividadScreen>
       pagosCliente: pagosCli,
       fechaCobroIso: '${a['ts'] ?? ''}',
       pagadoHastaActual: '${cli?['pagado_hasta'] ?? ''}',
+      // ACT-153 A-04: la identidad del cobro.
+      opUuidCobro: '${a['op_uuid'] ?? ''}',
     );
     final total = cup > 0 ? cup : usd;
     final errores = erroresDatosTarjetaRecibo(
@@ -4862,7 +4951,19 @@ class _ActividadScreenState extends State<ActividadScreen>
     // ACT-IMPL-18: la línea de detalle se calcula UNA vez
     // por fila (antes: dos llamadas por fila y dos más al
     // abrir el detalle).
-    final lineaDet = lineaDetalleActividad('${a['detalle'] ?? ''}', titulo);
+    // ACT-153 P-04: el «pagado hasta» resuelto en la carga
+    // ABRE la línea (primer segmento, sin línea nueva); el
+    // detalle sigue detrás si queda algo. Sin derivación,
+    // la línea es la de siempre.
+    final segHasta = segmentoPagadoHastaActividad(
+        '${a['_pagado_hasta'] ?? ''}', ahoraHabana().year);
+    final lineaDetBase =
+        lineaDetalleActividad('${a['detalle'] ?? ''}', titulo);
+    final lineaDet = segHasta.isEmpty
+        ? lineaDetBase
+        : (lineaDetBase.isEmpty
+            ? segHasta
+            : '$segHasta · $lineaDetBase');
     // 1.50 (B4d-09, MATIZADA): la fila vive en una Tarjeta
     // (superficie de la casa) — antes era un InkWell suelto
     // sobre el fondo, sin superficie.
