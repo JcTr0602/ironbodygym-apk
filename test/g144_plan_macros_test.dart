@@ -14,7 +14,15 @@ void main() {
     test('enteros válidos pasan', () {
       expect(parsearMacro('2345', 'kcal'), 2345);
       expect(parsearMacro(' 116 ', 'proteína'), 116);
-      expect(parsearMacro('0', 'grasas'), 0);
+      // 20×20 T3 · S03-233: el 0 ya NO es un dato real
+      // (antes un macro a cero se guardaba como valor).
+      expect(() => parsearMacro('0', 'grasas'),
+          throwsFormatException);
+      // S03-233: el tope depende del campo — gramos a
+      // 2000, no los 20000 de las kcal.
+      expect(parsearMacro('2000', 'proteína'), 2000);
+      expect(() => parsearMacro('2001', 'proteína'),
+          throwsFormatException);
     });
     test('texto, decimales y negativos rebotan', () {
       expect(() => parsearMacro('abc', 'kcal'), throwsFormatException);

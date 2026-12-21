@@ -27,6 +27,17 @@ String contenidoDesdeDetallePlan(dynamic detalle) {
   return '';
 }
 
+/// 20×20 T3 · S03-231: ¿el detalle de un plan EXISTENTE
+/// es legible? (Map con `contenido` String, o el propio
+/// String). Si no, la interpretación es FALLO de carga:
+/// un detalle ausente/null/no-String producía un
+/// ConPlan con contenido '' EDITABLE y al guardar se
+/// pisaba el plan real, saltando la guarda
+/// anti-sobreescritura.
+bool detallePlanLegible(dynamic detalle) =>
+    (detalle is Map && detalle['contenido'] is String) ||
+    detalle is String;
+
 /// A3 (Hydrogen adjudicado, 2026-12-01): destino del plan con
 /// TIPO SELLADO — cliente o invitado, sin flags sueltos: es
 /// imposible construir un guardado de invitado contra la tabla
@@ -89,15 +100,22 @@ class MacrosPlan {
 }
 
 /// Un campo de macro tecleado: vacío → null (sin dato);
-/// entero entre 0 y 20000 → el valor; cualquier otra cosa
+/// entero válido → el valor; cualquier otra cosa
 /// → FormatException con el nombre del campo, para que el
 /// guardado avise en llano en vez de mandar basura.
+/// 20×20 T3 · S03-233: el 0 NO es un dato real (un macro
+/// en 0 se descarta como el vacío, avisando) y el tope
+/// no es el mismo para kcal que para gramos: 20000 kcal
+/// es un plan extremo pero posible; 20000 g de proteína
+/// no lo es — gramos topan a 2000.
 int? parsearMacro(String texto, String campo) {
   final t = texto.trim();
   if (t.isEmpty) return null;
   final v = int.tryParse(t);
-  if (v == null || v < 0 || v > 20000) {
-    throw FormatException('El campo $campo debe ser un número entero válido');
+  final tope = campo == 'kcal' ? 20000 : 2000;
+  if (v == null || v <= 0 || v > tope) {
+    throw FormatException('El campo $campo debe ser un número entero '
+        'entre 1 y $tope');
   }
   return v;
 }
@@ -222,6 +240,11 @@ CargaPlanInvitado interpretarObtenerPlanInvitado(dynamic res) {
   final m = Map<String, dynamic>.from(data);
   if (!m.containsKey('existe')) return const CargaPlanInvitadoFallo();
   if (m['existe'] != true) return const CargaPlanInvitadoSinPlan();
+  // S03-231: existe pero el detalle no es legible ⇒
+  // FALLO, nunca un ConPlan vacío editable.
+  if (!detallePlanLegible(m['detalle'])) {
+    return const CargaPlanInvitadoFallo();
+  }
   final ae = m['actualizado_en'];
   return CargaPlanInvitadoConPlan(
     objetivo: '${m['objetivo'] ?? ''}',
@@ -293,6 +316,11 @@ CargaPlanCliente interpretarObtenerPlanCliente(dynamic res) {
   }
   if (data is! Map) return const CargaPlanClienteFallo();
   final m = Map<String, dynamic>.from(data);
+  // S03-231: hay fila (hay plan) pero el detalle no es
+  // legible ⇒ FALLO, nunca un ConPlan vacío editable.
+  if (!detallePlanLegible(m['detalle'])) {
+    return const CargaPlanClienteFallo();
+  }
   final ae = m['actualizado_en'];
   return CargaPlanClienteConPlan(
     contenido: contenidoDesdeDetallePlan(m['detalle']),
@@ -823,13 +851,17 @@ class _EditorPlanNutricionalState
       _avisoWaBorrador = listo.avisoWa;
       // P-GES-70: procedencia en tres líneas, calculada del
       // propio borrador (macros como DATO, nunca del texto).
+      // 20×20 T3 · S03-235: si la propuesta de macros se
+      // DESCARTÓ (se conservaron los tecleados a mano), la
+      // procedencia NO los lista como del borrador: dice
+      // que no se aplicaron.
       _procBorrador = lineasProcedenciaBorrador(
         traeTexto: true,
-        traeMacros: listo.traeMacros,
-        kcal: listo.kcal,
-        proteinaG: listo.proteinaG,
-        carbosG: listo.carbosG,
-        grasasG: listo.grasasG,
+        traeMacros: listo.traeMacros && !propuestaIaDescartada,
+        kcal: propuestaIaDescartada ? null : listo.kcal,
+        proteinaG: propuestaIaDescartada ? null : listo.proteinaG,
+        carbosG: propuestaIaDescartada ? null : listo.carbosG,
+        grasasG: propuestaIaDescartada ? null : listo.grasasG,
         objetivo: (widget.objetivoSolicitud?.trim().isNotEmpty ?? false)
             ? widget.objetivoSolicitud!
             : _ctrlObjetivo.text,
@@ -885,6 +917,10 @@ class _EditorPlanNutricionalState
   Future<void> _reintentarCierreIa() async {
     final sid = widget.solicitudId;
     if (sid == null) return;
+    // 20×20 T3 · S03-236: guarda SÍNCRONA de reentrada,
+    // como _descartarBorrador — un doble toque ya no
+    // repite planIaResolver('aprobado') ni el aviso WA.
+    if (_guardando) return;
     setState(() => _guardando = true);
     try {
       await PlanesSolicitudesService()
@@ -1016,6 +1052,12 @@ class _EditorPlanNutricionalState
     // verdad). En cualquier otro caso el servidor
     // conserva como hasta hoy.
     final limpiarMacros = _modoBorrador || macros != _macrosCargados;
+    // 20×20 T3 · S03-238: lo que se ENVÍA se captura
+    // ANTES del await — las bases «guardado» se fijan
+    // desde lo enviado, no desde los controllers vivos:
+    // teclear durante la RPC ya no deja esa edición
+    // marcada como guardada.
+    final objetivoEnviado = _ctrlObjetivo.text;
     setState(() => _guardando = true);
     try {
       // 1.43 PLAN-CIERRE: la orquestación sellada decide la
@@ -1034,7 +1076,7 @@ class _EditorPlanNutricionalState
               .rpc('guardar_plan_invitado',
                   params: paramsGuardarPlanInvitado(
                     invitadoId: invitadoId,
-                    objetivo: _ctrlObjetivo.text,
+                    objetivo: objetivoEnviado,
                     contenido: texto,
                     macros: macros,
                     limpiarMacros: limpiarMacros,
@@ -1051,9 +1093,9 @@ class _EditorPlanNutricionalState
                 // VIAJA por fin (la RPC lo acepta desde
                 // el paquete de servidor de la 1.46);
                 // vacío = conservar el guardado.
-                'p_objetivo': _ctrlObjetivo.text.trim().isEmpty
+                'p_objetivo': objetivoEnviado.trim().isEmpty
                     ? null
-                    : _ctrlObjetivo.text.trim(),
+                    : objetivoEnviado.trim(),
                 // 1.46 · G146-01 (S-02).
                 'p_limpiar_macros': limpiarMacros,
               })
@@ -1094,8 +1136,10 @@ class _EditorPlanNutricionalState
       if (mounted) {
         // 136-960: lo recién guardado ES la base — el
         // pop de salida no debe pedir confirmación.
-        _contenidoCargado = _ctrl.text;
-        _objetivoCargado = _ctrlObjetivo.text;
+        // S03-238: la base es lo ENVIADO (capturado
+        // antes del await), no los controllers vivos.
+        _contenidoCargado = texto;
+        _objetivoCargado = objetivoEnviado;
         _macrosCargados = macros;
       }
       if (cierreIaFallo) {
@@ -1169,11 +1213,18 @@ class _EditorPlanNutricionalState
       );
       if (ok != true) return;
     }
-    // P-GES-70: el texto pasa a ser de la plantilla — la
-    // etiqueta «Borrador hecho por IA» se apaga.
+    // 20×20 T3 · S03-239: aplicar la plantilla sale del
+    // modo borrador ENTERO — texto de plantilla con el
+    // modo IA vivo aprobaba la plantilla como borrador
+    // de IA (con su aviso WA y su procedencia). Y el
+    // setState final revalida mounted tras los awaits.
+    if (!mounted) return;
     setState(() {
       _ctrl.text = plantilla;
       _textoDePlantilla = true;
+      _modoBorrador = false;
+      _avisoWaBorrador = false;
+      _procBorrador = const [];
     });
   }
 
@@ -1372,9 +1423,12 @@ class _EditorPlanNutricionalState
                   RutaIron(
                     builder: (_) => VistaPlanCliente(
                       nombreCliente: widget.nombreCliente,
-                      objetivo: _ctrlObjetivo.text.trim().isEmpty
-                          ? 'Plan nutricional'
-                          : _ctrlObjetivo.text.trim(),
+                      // 20×20 T3 · S03-242: con el objetivo
+                      // vacío la vista previa enseña el
+                      // vacío, no un «Plan nutricional»
+                      // inventado que no es lo que se
+                      // guardaría.
+                      objetivo: _ctrlObjetivo.text.trim(),
                       contenido: _ctrl.text,
                       macros: _macrosTecleados() ?? _macrosCargados,
                     ),

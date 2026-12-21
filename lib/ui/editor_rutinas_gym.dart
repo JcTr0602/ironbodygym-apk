@@ -36,6 +36,7 @@ library;
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../anuncios_admin.dart';
@@ -176,12 +177,19 @@ class EjercicioGymAdmin {
   final String nota;
   final List<SerieGymAdmin> series;
 
+  /// S03-243: true si al cargar, alguna serie venía
+  /// incompleta y fromJson la rellenó con el defecto
+  /// (3×10 / reps 10 / tipo «normal»). Solo sirve para
+  /// AVISAR en el formulario; no viaja en el JSON.
+  final bool seriesRellenadas;
+
   const EjercicioGymAdmin({
     required this.fichaId,
     this.clave = '',
     this.descansoSeg,
     this.nota = '',
     required this.series,
+    this.seriesRellenadas = false,
   });
 
   EjercicioGymAdmin conClave(String nueva) => EjercicioGymAdmin(
@@ -190,6 +198,7 @@ class EjercicioGymAdmin {
         descansoSeg: descansoSeg,
         nota: nota,
         series: series,
+        seriesRellenadas: seriesRellenadas,
       );
 
   /// Las series con las que nace un ejercicio recién
@@ -206,14 +215,30 @@ class EjercicioGymAdmin {
 
   factory EjercicioGymAdmin.fromJson(Map<String, dynamic> j) {
     final series = <SerieGymAdmin>[];
+    // 20×20 T3 · S03-243: lo que fromJson INVENTA al
+    // cargar (series vacías → 3×10 · reps_min ausente →
+    // 10 · tipo desconocido → «normal») queda MARCADO:
+    // el formulario avisa de que la prescripción venía
+    // incompleta en vez de publicarla como deliberada.
+    var rellenadas = false;
     final crudas = j['series'];
     if (crudas is List) {
+      if (crudas.isEmpty) rellenadas = true;
       for (final s in crudas) {
         if (s is Map) {
+          if (s['reps_min'] == null) rellenadas = true;
+          final tipoCrudo = '${s['tipo'] ?? ''}';
+          if (tipoCrudo.isNotEmpty &&
+              !const ['normal', 'calentamiento', 'fallo', 'drop']
+                  .contains(tipoCrudo)) {
+            rellenadas = true;
+          }
           series.add(SerieGymAdmin.fromJson(
               Map<String, dynamic>.from(s)));
         }
       }
+    } else {
+      rellenadas = true;
     }
     return EjercicioGymAdmin(
       fichaId: '${j['ficha_id'] ?? ''}',
@@ -221,6 +246,7 @@ class EjercicioGymAdmin {
       descansoSeg: (j['descanso_seg'] as num?)?.toInt(),
       nota: '${j['nota'] ?? ''}',
       series: series.isEmpty ? List.of(seriesPorDefecto) : series,
+      seriesRellenadas: rellenadas,
     );
   }
 
@@ -1035,24 +1061,37 @@ enum ResultadoGuardadoRutina { guardada, noGuardada, sinConfirmar }
 /// nombre y las mismas fichas (un gemelo idéntico
 /// preexistente haría la comprobación optimista, pero el
 /// estado visible coincide con lo que se quiso publicar).
+/// 20×20 T3 · S03-247: cuando se envió CONTENIDO (series/
+/// nota), la comprobación también exige su huella — antes
+/// solo nombre y fichas: editar solo las series cumplía
+/// con la versión ANTERIOR y se anunciaba «publicada»
+/// perdiendo los cambios al salir.
 bool rutinaReflejaGuardado({
   required List<RutinaGymAdmin> lista,
   required int? idEditado,
   required String nombre,
   required List<String> fichaIds,
+  String? huellaContenido,
 }) {
   bool mismasFichas(RutinaGymAdmin r) =>
       r.fichaIds.length == fichaIds.length &&
       r.fichaIds.toSet().containsAll(fichaIds);
+  bool coincide(RutinaGymAdmin r) {
+    if (r.nombre != nombre || !mismasFichas(r)) return false;
+    if (huellaContenido == null) return true;
+    // La fila sin ejercicios parseables (v1) no puede
+    // confirmar el contenido: no cuenta como reflejo.
+    if (r.ejercicios == null) return false;
+    return huellaEjercicios(r.ejercicios!) == huellaContenido;
+  }
+
   if (idEditado != null) {
     for (final r in lista) {
-      if (r.id == idEditado) {
-        return r.nombre == nombre && mismasFichas(r);
-      }
+      if (r.id == idEditado) return coincide(r);
     }
     return false;
   }
-  return lista.any((r) => r.nombre == nombre && mismasFichas(r));
+  return lista.any(coincide);
 }
 
 /// Guarda y, si la llamada FALLA (p. ej. timeout: la
@@ -1067,6 +1106,7 @@ Future<ResultadoGuardadoRutina> guardarRutinaVerificado({
   required int? idEditado,
   required String nombre,
   required List<String> fichaIds,
+  String? huellaContenido,
 }) async {
   try {
     await guardar();
@@ -1085,6 +1125,7 @@ Future<ResultadoGuardadoRutina> guardarRutinaVerificado({
           idEditado: idEditado,
           nombre: nombre,
           fichaIds: fichaIds,
+          huellaContenido: huellaContenido,
         )
         ? ResultadoGuardadoRutina.guardada
         : ResultadoGuardadoRutina.noGuardada;
@@ -1195,6 +1236,21 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
       ..clear()
       ..addAll(conClaves);
     _huellaInicial = huellaEjercicios(_ejercicios);
+    // 20×20 T3 · S03-243: si alguna serie venía
+    // incompleta y se rellenó con el defecto al cargar,
+    // se AVISA al abrir: la prescripción rellenada no se
+    // presenta como si fuera la guardada.
+    if (r != null && _ejercicios.any((e) => e.seriesRellenadas)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        mostrarSnack(
+          context,
+          'Algunas series venían incompletas y se rellenaron '
+          'con 3×10: revísalas antes de publicar.',
+          significado: SignificadoChip.alerta,
+        );
+      });
+    }
     _cargarCatalogoFormulario();
   }
 
@@ -1417,10 +1473,17 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
         final sigue = await DialogoApp.confirmar(
           context,
           titulo: 'Fichas fuera de la Guía',
+          // 20×20 T3 · S03-250: las fichas se nombran
+          // por su TÍTULO (el id canónico crudo no dice
+          // nada al dueño) y la confirmación va marcada
+          // como peligrosa: publica contenido visible
+          // por los clientes.
           mensaje: 'Estas fichas ya no están en la Guía y se '
-              'publicarán igual: ${ausentes.join(', ')}',
+              'publicarán igual: '
+              '${ausentes.map(_tituloDe).join(', ')}',
           aceptar: 'Publicar igual',
           cancelar: 'Volver',
+          peligro: true,
         );
         if (sigue != true || !mounted) return;
       }
@@ -1454,6 +1517,10 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
       idEditado: widget.rutina?.id,
       nombre: nombre,
       fichaIds: _seleccion,
+      // S03-247: con contenido enviado, la comprobación
+      // post-fallo exige también su huella.
+      huellaContenido:
+          contenido != null ? huellaEjercicios(_ejercicios) : null,
     );
     if (!mounted) return;
     switch (resultado) {
@@ -2024,7 +2091,11 @@ class _DialogoNotaEjercicioState extends State<_DialogoNotaEjercicio> {
           child: const Text('Cancelar'),
         ),
         ElevatedButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          // 20×20 T3 · S03-253: la nota sale RECORTADA
+          // del diálogo — una nota de solo espacios no
+          // persiste como si tuviera contenido.
+          onPressed: () =>
+              Navigator.of(context).pop(_ctrl.text.trim()),
           child: const Text('Guardar'),
         ),
       ],
@@ -2033,8 +2104,12 @@ class _DialogoNotaEjercicioState extends State<_DialogoNotaEjercicio> {
 }
 
 /// Diálogo «otro tiempo» del descanso: pide los segundos
-/// en texto y devuelve el texto crudo (la validación la
-/// hace quien llama, como en la app de clientes).
+/// y los devuelve ya VALIDADOS (entero 1–3600) o null al
+/// cancelar.
+/// 20×20 T3 · S03-255: el diálogo filtra a dígitos, topa
+/// la entrada y valida DENTRO (error en el campo y
+/// Aplicar apagado) — antes devolvía el texto crudo y la
+/// validación quedaba entera fuera.
 /// StatefulWidget dueño de su controlador.
 class _DialogoSegundos extends StatefulWidget {
   final String inicial;
@@ -2059,8 +2134,14 @@ class _DialogoSegundosState extends State<_DialogoSegundos> {
     super.dispose();
   }
 
+  int? get _valor {
+    final v = int.tryParse(_ctrl.text.trim());
+    return (v != null && v >= 1 && v <= 3600) ? v : null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final invalido = _ctrl.text.trim().isNotEmpty && _valor == null;
     return AlertDialog(
       title:
           const Text('Descanso en segundos', style: AppTexto.subtitulo),
@@ -2068,9 +2149,14 @@ class _DialogoSegundosState extends State<_DialogoSegundos> {
         controller: _ctrl,
         autofocus: true,
         keyboardType: TextInputType.number,
-        decoration: const InputDecoration(
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        maxLength: 4,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
           labelText: 'Segundos',
           hintText: 'Ej.: 90',
+          counterText: '',
+          errorText: invalido ? 'Entre 1 y 3600 segundos' : null,
         ),
       ),
       actions: [
@@ -2079,7 +2165,9 @@ class _DialogoSegundosState extends State<_DialogoSegundos> {
           child: const Text('Cancelar'),
         ),
         ElevatedButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          onPressed: _valor == null
+              ? null
+              : () => Navigator.of(context).pop('${_valor!}'),
           child: const Text('Aplicar'),
         ),
       ],
@@ -2183,16 +2271,34 @@ class _TarjetaEjercicioEditorState
       descansoSeg: _descansoSeg,
       nota: _nota,
       series: [
-        for (final c in _series)
-          SerieGymAdmin(
-            tipo: c.tipo,
-            pesoKg: double.tryParse(
-                c.peso.text.trim().replaceAll(',', '.')),
-            repsMin: int.tryParse(c.min.text.trim()) ?? 0,
-            repsMax: int.tryParse(c.max.text.trim()),
-          ),
+        // 20×20 T3 · S03-254: la emisión NORMALIZA — un
+        // mínimo vacío/ilegible conserva el valor
+        // anterior de esa serie (no un 0 que luego se
+        // «guarda» como prescripción) y un máximo menor
+        // que el mínimo se iguala al mínimo, como ya
+        // hacía fromJson.
+        for (var i = 0; i < _series.length; i++)
+          _serieEmitida(i, _series[i]),
       ],
     ));
+  }
+
+  SerieGymAdmin _serieEmitida(int i, _CtrlsSerie c) {
+    final anterior =
+        i < widget.datos.series.length ? widget.datos.series[i] : null;
+    final minCrudo = int.tryParse(c.min.text.trim());
+    final min = (minCrudo == null || minCrudo < 1)
+        ? (anterior?.repsMin ?? 10)
+        : minCrudo;
+    var max = int.tryParse(c.max.text.trim());
+    if (max != null && max < min) max = min;
+    return SerieGymAdmin(
+      tipo: c.tipo,
+      pesoKg: double.tryParse(
+          c.peso.text.trim().replaceAll(',', '.')),
+      repsMin: min,
+      repsMax: max,
+    );
   }
 
   /// El descanso efectivo que enseña el chip del pie, desde
@@ -2237,7 +2343,12 @@ class _TarjetaEjercicioEditorState
                     ? Text(textoDuracionSeg(deFicha))
                     : const Text('La ficha no trae uno: el '
                         'cliente usa 60 s por defecto'),
-                trailing: _descansoSeg == null
+                // 20×20 T3 · S03-257: la marca de «origen
+                // actual» solo sale si la ficha APORTA un
+                // descanso — sin él, el valor real es el
+                // defecto de 60 s y marcar la ficha mentía
+                // sobre el origen.
+                trailing: _descansoSeg == null && deFicha != null
                     ? const Icon(Icons.check_rounded,
                         color: AppColores.naranja)
                     : null,
@@ -2468,19 +2579,23 @@ class _TarjetaEjercicioEditorState
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    tooltip: 'Quitar ejercicio',
-                    onPressed: widget.bloqueado ? null : widget.onQuitar,
-                  ),
-                  // F3B-20 (1.48): plegar esta tarjeta del
-                  // acordeón (despliega la siguiente que
-                  // se toque; ninguna queda forzada).
+                  // 20×20 T3 · S03-259: PLEGAR va antes y
+                  // QUITAR cierra la cabecera, en color de
+                  // error — antes «Quitar ejercicio»
+                  // quedaba pegado a «Plegar» con la misma
+                  // jerarquía y un toque erróneo eliminaba
+                  // el ejercicio y sus series.
                   IconButton(
                     icon: const Icon(Icons.expand_less_rounded),
                     tooltip: 'Plegar ejercicio',
                     onPressed:
                         widget.bloqueado ? null : widget.onAlternar,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: 'Quitar ejercicio',
+                    color: AppColores.error,
+                    onPressed: widget.bloqueado ? null : widget.onQuitar,
                   ),
                 ],
               ),
