@@ -1499,6 +1499,10 @@ class _ColaScreenState extends State<ColaScreen> {
   // lista de operaciones es el contenido que manda.
   bool _auxAbierto = false;
 
+  // 1.54 (P-06): «Ya subidas» nace plegado; un toque en
+  // su cabecera despliega el historial reciente.
+  bool _yaSubidasAbierto = false;
+
   /// G08-4: la línea que resume el estado de los bloques
   /// plegados en su control — el estado del héroe y las
   /// cifras que piden atención, para que plegar no oculte
@@ -5524,6 +5528,58 @@ class _ColaScreenState extends State<ColaScreen> {
         .where((op) => !uuidsFallidas.contains('${op['op_uuid']}'))
         .where((op) => !uuidsPorSubir.contains('${op['op_uuid']}'))
         .toList();
+    // 1.54 (P-06): datos de «Ya subidas» — cuántas de
+    // las recientes son de hoy (hora de La Habana) y la
+    // última confirmada para el subtítulo de la tarjeta
+    // plegada; y la edad de la op más antigua por subir,
+    // que sube a la cabecera de «Por subir» (absorción
+    // que P-02 necesita para retirar el pliegue).
+    final hoyH = ahoraHabana();
+    bool esDeHoyH(Object? iso) {
+      final f = parseFecha('$iso');
+      if (f == null) return false;
+      final fh = aHabana(f);
+      return fh.year == hoyH.year &&
+          fh.month == hoyH.month &&
+          fh.day == hoyH.day;
+    }
+
+    final recientesHoy = recientes
+        .where((op) => esDeHoyH(op['enviada_ts'] ?? op['creada_ts']))
+        .length;
+    var subtituloYaSubidas = '';
+    final filasYaSubidas = <Widget>[];
+    if (recientes.isNotEmpty) {
+      final ultima = recientes.first;
+      final tituloUltima = _titulosOp['${ultima['op_uuid']}'] ??
+          describirTipoOp('${ultima['tipo']}');
+      final contextoUltima = _contextosOp['${ultima['op_uuid']}'];
+      final fechaUltima =
+          parseFecha('${ultima['enviada_ts'] ?? ultima['creada_ts'] ?? ''}');
+      subtituloYaSubidas = 'Última: $tituloUltima'
+          '${contextoUltima != null ? ' · $contextoUltima' : ''}'
+          '${fechaUltima != null ? ' · ${_hora(fechaUltima)}' : ''}';
+      bool? prevHoy;
+      for (final op in recientes) {
+        final esHoy = esDeHoyH(op['enviada_ts'] ?? op['creada_ts']);
+        if (prevHoy == null || prevHoy != esHoy) {
+          filasYaSubidas.add(Padding(
+            padding: EdgeInsets.only(
+                top: filasYaSubidas.isEmpty ? 0 : AppEspacio.md,
+                bottom: AppEspacio.sm),
+            child: Text(esHoy ? 'Hoy' : 'Anteriores',
+                style: AppTexto.secundario
+                    .copyWith(fontWeight: FontWeight.w700)),
+          ));
+          prevHoy = esHoy;
+        }
+        filasYaSubidas.add(_filaOpReciente(context, op));
+      }
+    }
+    final masAntiguaPorSubir =
+        _masAntiguaIso != null ? parseFecha(_masAntiguaIso) : null;
+    final horasMasAntigua =
+        horasSinSubirDesde(_masAntiguaIso, ahoraHabana());
     final bloqueadasYaNombradas = _bloqueadas.isNotEmpty &&
         _bloqueadas.every((b) => uuidsFallidas.contains('${b['op_uuid']}'));
     final hayRevisionSinReintento =
@@ -5637,6 +5693,26 @@ class _ColaScreenState extends State<ColaScreen> {
       // desde el código, con su pierna, sus tablas y su
       // hora, y el matiz A4-D2 aplicado dentro.
       subtitulo = _textoErrorVisible!;
+    } else if (_totalPendientes == 0 &&
+        (_esDueno ? _compPendientes : 0) == 0 &&
+        (_fotosPendientes + _fotosSubiendo) > 0) {
+      // 1.54 (P-06): solo faltan FOTOS — los cobros y
+      // registros ya subieron y el héroe lo dice tal
+      // cual, no deja al entrenador con la duda de si su
+      // trabajo se perdió (el escenario del incidente
+      // del 2026-12-21: las inscripciones de Duany ya
+      // estaban en el servidor y solo faltaban las
+      // fotos).
+      estadoSync = 'pendiente';
+      colorEstado = AppColores.alerta;
+      fondoEstado = AppColores.avisoFondo;
+      cifraHeroe = _fotosPendientes + _fotosSubiendo;
+      iconoEstado = Icons.schedule_rounded;
+      titulo = cifraHeroe == 1
+          ? '1 foto por subir'
+          : '$cifraHeroe fotos por subir';
+      subtitulo = 'Tus cobros y registros ya subieron'
+          '${_det.ultimaSyncOk != null ? ' · Última sincronización: ${_hora(_det.ultimaSyncOk)}' : ''}';
     } else if (totalPendiente > 0) {
       estadoSync = 'pendiente';
       colorEstado = AppColores.alerta;
@@ -6134,11 +6210,43 @@ class _ColaScreenState extends State<ColaScreen> {
                   const SizedBox(height: 16),
                 ],
                 if (porSubirSeccion.isNotEmpty || hayFotosPorSubir) ...[
-                  Text(
-                    totalPorSubir > 0
-                        ? 'Por subir · $totalPorSubir'
-                        : 'Por subir',
-                    style: AppTexto.titulo,
+                  // 1.54 (P-06): la cabecera lleva a la
+                  // derecha la edad de la más antigua —
+                  // neutra si es reciente, ámbar y en
+                  // negrita si lleva 6 h o más sin subir
+                  // (el aviso que vivía enterrado en el
+                  // pliegue «Resumen y detalle», H-13).
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          totalPorSubir > 0
+                              ? 'Por subir · $totalPorSubir'
+                              : 'Por subir',
+                          style: AppTexto.titulo,
+                        ),
+                      ),
+                      if (masAntiguaPorSubir != null)
+                        Text(
+                          (horasMasAntigua != null &&
+                                  horasMasAntigua >=
+                                      kHorasAvisoSinSubir)
+                              ? 'Lleva ${horasMasAntigua.toStringAsFixed(0)} h sin subir'
+                              : 'Desde ${hace(masAntiguaPorSubir)}',
+                          style: AppTexto.secundario.copyWith(
+                            color: (horasMasAntigua != null &&
+                                    horasMasAntigua >=
+                                        kHorasAvisoSinSubir)
+                                ? AppColores.alerta
+                                : AppColores.textoSecundario(context),
+                            fontWeight: (horasMasAntigua != null &&
+                                    horasMasAntigua >=
+                                        kHorasAvisoSinSubir)
+                                ? FontWeight.w700
+                                : null,
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   for (final op in porSubirMias)
@@ -6165,14 +6273,84 @@ class _ColaScreenState extends State<ColaScreen> {
                   ],
                   const SizedBox(height: 16),
                 ],
-                // 1.50 (B4c-03): el encabezado lleva su
-                // conteo (la ventana es de 30 y sin número
-                // no se sabía si se veía todo o una parte).
-                Text(
-                  'Operaciones recientes · ${recientes.length}',
-                  style: AppTexto.titulo,
-                ),
-                const SizedBox(height: 8),
+                // 1.54 (P-06): «Ya subidas · N» — el
+                // historial reciente nace PLEGADO en una
+                // tarjeta (fuera el muro de 30 filas
+                // abiertas, H-02/H-14): cerrada dice la
+                // última confirmada con su hora; un toque
+                // despliega la lista con separador
+                // Hoy/Anteriores. Sin recientes se conserva
+                // el vacío de siempre (adjudicación P-06).
+                if (recientes.isNotEmpty) ...[
+                  Tarjeta(
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        InkWell(
+                          onTap: () => setState(() =>
+                              _yaSubidasAbierto = !_yaSubidasAbierto),
+                          child: Padding(
+                            padding:
+                                const EdgeInsets.all(AppEspacio.lg),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Ya subidas · ${recientes.length}'
+                                        '${recientesHoy > 0 ? ' ($recientesHoy hoy)' : ''}',
+                                        style: AppTexto.subtitulo,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        subtituloYaSubidas,
+                                        style: AppTexto.minuscula
+                                            .copyWith(
+                                                color: AppColores
+                                                    .textoSecundario(
+                                                        context)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                    _yaSubidasAbierto
+                                        ? Icons.expand_less_rounded
+                                        : Icons.expand_more_rounded,
+                                    color: AppColores.textoSecundario(
+                                        context)),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (_yaSubidasAbierto)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                                AppEspacio.lg,
+                                0,
+                                AppEspacio.lg,
+                                AppEspacio.lg),
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.stretch,
+                              children: filasYaSubidas,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ] else ...[
+                  Text(
+                    'Operaciones recientes · ${recientes.length}',
+                    style: AppTexto.titulo,
+                  ),
+                  const SizedBox(height: 8),
+
                 if (_ops.isEmpty)
                   // 1.50 (B4c-09): el vacío trae su siguiente
                   // paso (sincronizar), no solo la promesa de
@@ -6185,7 +6363,7 @@ class _ColaScreenState extends State<ColaScreen> {
                     textoAccion: 'Sincronizar ahora',
                     onAccion: _sincronizando ? null : _sincronizar,
                   )
-                else if (recientes.isEmpty)
+                else
                   // 1.38 (DES-BU-03): hay operaciones, pero
                   // todas las recientes ya están nombradas
                   // arriba. 1.50 (B4c-09): con la jerarquía
@@ -6202,11 +6380,9 @@ class _ColaScreenState extends State<ColaScreen> {
                         : 'Todo está en «Por subir»',
                     subtitulo:
                         'Las recientes ya están nombradas arriba, con su motivo y su acción.',
-                  )
-                else
-                  ...recientes.map(
-                      (op) => _filaOpReciente(context, op)),
-                const SizedBox(height: 16),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 // Cura vista sync (2026-12-21): la tarjeta
                 // de FOTOS ya no vive aquí, tras todo el
                 // historial — subió a la sección «Por

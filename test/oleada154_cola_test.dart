@@ -510,4 +510,72 @@ void main() {
       await _pumps(tester, 4);
     });
   });
+
+  group('P-06 · Ya subidas y héroe de fotos', () {
+    testWidgets(
+        'si solo faltan fotos, el héroe lo dice: los cobros '
+        'ya subieron', (tester) async {
+      await tester.runAsync(() async {
+        await _foto(uuid: 'foto-sola-1');
+      });
+      await _sesionDueno(tester);
+      await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+      await _pumps(tester);
+      expect(find.text('1 foto por subir'), findsOneWidget);
+      expect(find.textContaining('Tus cobros y registros ya subieron'),
+          findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pumps(tester, 4);
+    });
+
+    testWidgets(
+        '«Ya subidas · N (H hoy)» nace plegada y despliega '
+        'con un toque', (tester) async {
+      tester.view.physicalSize = const Size(420, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() async {
+        await _op(
+            uuid: 'op-subida-vieja',
+            tipo: 'inscribir',
+            estado: 'aplicada',
+            ts: _ts(7, 0));
+        await _op(
+            uuid: 'op-subida-nueva',
+            estado: 'aplicada',
+            ts: _ts(7, 5));
+      });
+      await _sesionDueno(tester);
+      await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+      await _pumps(tester);
+      expect(find.text('Ya subidas · 2 (2 hoy)'), findsOneWidget);
+      expect(find.textContaining('Última: Pago'), findsOneWidget);
+      // Plegada: la fila de la inscripción no se pinta.
+      expect(find.textContaining('Inscripci'), findsNothing);
+      await tester.tap(find.text('Ya subidas · 2 (2 hoy)'));
+      await _pumps(tester);
+      expect(find.textContaining('Inscripci'), findsOneWidget);
+      expect(find.text('Hoy'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pumps(tester, 4);
+    });
+
+    testWidgets(
+        'la cabecera de «Por subir» dice la edad de la más '
+        'antigua (ámbar si lleva 6 h o más)', (tester) async {
+      final hace7h = DateTime.now()
+          .subtract(const Duration(hours: 7))
+          .toIso8601String();
+      await tester.runAsync(() async {
+        await _op(uuid: 'op-vieja-1', estado: 'pendiente', ts: hace7h);
+      });
+      await _sesionDueno(tester);
+      await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+      await _pumps(tester);
+      expect(find.textContaining('Lleva'), findsOneWidget);
+      expect(find.textContaining('sin subir'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pumps(tester, 4);
+    });
+  });
 }
