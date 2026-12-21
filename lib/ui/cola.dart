@@ -1382,6 +1382,9 @@ class _ColaScreenState extends State<ColaScreen> {
   bool _esDueno = false;
   // Ronda 17 M6-H2: candados anti-doble-toque en reintentos.
   final Set<String> _opsReintentando = {};
+  // 1.54 (P-03): candado anti-doble-toque de la
+  // acción masiva «Reintentar todos».
+  bool _reintentandoTodasOps = false;
   // 1.35 (CAMPO-9): el candado anti-doble-toque del
   // reintento de fotos es por FOTO (op_uuid), no por fila.
   final Set<String> _fotosReintentando = {};
@@ -2928,6 +2931,65 @@ class _ColaScreenState extends State<ColaScreen> {
     );
   }
 
+  /// 1.54 (P-03): el bloque de bloqueadas que vivía
+  /// en el pliegue «Resumen y detalle», extraído a
+  /// método: su sitio es la sección «Requiere
+  /// atención», junto a las demás filas de fallo —
+  /// una bloqueada no nombrada arriba se decide ahí,
+  /// no tras un pliegue cerrado.
+  Widget _bloqueBloqueadas(BuildContext context) {
+    return Container(
+        padding:
+            const EdgeInsets.all(AppEspacio.lg),
+        decoration: BoxDecoration(
+          color: AppColores.error
+              .withValues(alpha: 0.08),
+          borderRadius:
+              BorderRadius.circular(AppRadio.lg),
+          border: Border.all(
+              color: AppColores.error
+                  .withValues(alpha: 0.3)),
+        ),
+        child: Column(
+          crossAxisAlignment:
+              CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                    Icons.warning_amber_rounded,
+                    color: AppColores.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${_bloqueadas.length} ${_bloqueadas.length == 1 ? 'requiere' : 'requieren'} revisión',
+                    style: AppTexto.titulo.copyWith(
+                        color: AppColores.error),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Estas operaciones no se pudieron enviar. '
+              'No se reintentarán solas.',
+              style: AppTexto.secundario,
+            ),
+            const SizedBox(height: 8),
+            // 1.50 (B4c-12): el respaldo
+            // se renderiza con la MISMA
+            // fila de «Qué falló»
+            // (_filaFallidaOp: contexto,
+            // motivo y «Revisar»), no con
+            // un ListTile propio pobre.
+            for (final b in _bloqueadas)
+              _filaFallidaOp(context, b),
+          ],
+        ),
+      ),
+  }
+
+
   /// Yunque B (YB-SYNC-01/02): la bajada de ESTE teléfono,
   /// en sencillo y con nombre. Si hay una tabla atascada
   /// (filas sin verificar), tarjeta roja con el paso de
@@ -4349,6 +4411,83 @@ class _ColaScreenState extends State<ColaScreen> {
     }
   }
 
+  /// 1.54 (P-03): ¿esta op entra en el «Reintentar
+  /// todos» de la cabecera de «Requiere atención»? Solo
+  /// las de `error` y las de revisión SIN veredicto del
+  /// servidor (la cura H-08): la revisión CON veredicto
+  /// jamás se re-empuja en masa (HB01R-01), y tampoco
+  /// una op con aviso de no reenvío (descarte definitivo
+  /// o CAMPO-15) ni, para el no-dueño, una op ajena.
+  bool _opReintentableEnMasa(Map<String, dynamic> op) {
+    final estado = '${op['estado']}';
+    final esError = estado == 'error';
+    final esRevisionSinVeredicto = estado == 'necesita_revision' &&
+        '${op['resultado_servidor'] ?? ''}'.isEmpty;
+    if (!esError && !esRevisionSinVeredicto) return false;
+    if (avisoNoReenviarOp(op) != null) return false;
+    if (!_esDueno &&
+        !esOpMiaAuditoria(op,
+            miActor: _miActor, miTelegramId: _miTelegramId)) {
+      return false;
+    }
+    return true;
+  }
+
+  /// 1.54 (P-03): «Reintentar todos» — reactiva en lote
+  /// las ops reintentables de «Requiere atención» (un
+  /// solo push y un solo aviso, no un snack por op como
+  /// haría llamar a _reenviar en bucle). El UPDATE va
+  /// acotado por estado, como el de _reenviar: una op que
+  /// cambió mientras tanto no se resucita.
+  Future<void> _reintentarTodasOps() async {
+    if (_reintentandoTodasOps) return;
+    final candidatas = _fallidas.where(_opReintentableEnMasa).toList();
+    if (candidatas.length < 2) return;
+    _reintentandoTodasOps = true;
+    try {
+      final db = await LocalDb.instance.db;
+      var reactivadas = 0;
+      for (final op in candidatas) {
+        final n = await db.update(
+          'ops_queue',
+          {
+            'estado': 'pendiente',
+            'error': null,
+            'intentos': 0,
+            'proximo_reintento': null,
+            'codigo_error': null,
+          },
+          where:
+              "op_uuid=? AND estado IN ('error','necesita_revision')",
+          whereArgs: ['${op['op_uuid']}'],
+        );
+        reactivadas += n;
+      }
+      if (reactivadas > 0) {
+        unawaited(SyncEngine.instance.push());
+      }
+      if (mounted) {
+        mostrarSnack(
+            context,
+            reactivadas == 1
+                ? 'Reintentando 1 operación…'
+                : 'Reintentando $reactivadas operaciones…',
+            significado: SignificadoChip.info);
+        _cargar();
+      }
+    } catch (e) {
+      AppLog.error('sync', 'reintentar_todas_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(
+            context,
+            'No se pudieron reintentar. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      _reintentandoTodasOps = false;
+    }
+  }
+
   /// 1.39 (GD-04): puente de la Cola a la pantalla donde
   /// el dueño resuelve las incidencias (aprobar o
   /// descartar). Al volver, la Cola recarga: la op cuya
@@ -5389,6 +5528,19 @@ class _ColaScreenState extends State<ColaScreen> {
         _bloqueadas.every((b) => uuidsFallidas.contains('${b['op_uuid']}'));
     final hayRevisionSinReintento =
         _fallidas.any((o) => '${o['estado']}' == 'necesita_revision');
+    // 1.54 (P-03): el orden de trabajo de «Requiere
+    // atención»: primero las ops con contexto de dinero
+    // (el dinero manda), luego el resto por antigüedad
+    // (la más antigua primero).
+    final fallidasOrdenadas = [..._fallidas]..sort((a, b) {
+        final aDinero = _contextosOp['${a['op_uuid']}'] != null;
+        final bDinero = _contextosOp['${b['op_uuid']}'] != null;
+        if (aDinero != bDinero) return aDinero ? -1 : 1;
+        return '${a['creada_ts'] ?? ''}'
+            .compareTo('${b['creada_ts'] ?? ''}');
+      });
+    final reintentablesEnMasa =
+        _fallidas.where(_opReintentableEnMasa).length;
     // v1.2.9+46 (Gemini): 'enviada' = confirmación pendiente (ámbar).
     final enLimbo = _heroEnLimbo;
     final totalPendiente =
@@ -5829,74 +5981,54 @@ class _ColaScreenState extends State<ColaScreen> {
                 // su grupo rotulado (defecto (a)), con filas
                 // solo informativas. «Operaciones recientes»
                 // queda debajo como historial puro.
-                if (porSubirSeccion.isNotEmpty || hayFotosPorSubir) ...[
-                  Text(
-                    totalPorSubir > 0
-                        ? 'Por subir · $totalPorSubir'
-                        : 'Por subir',
-                    style: AppTexto.titulo,
+                // 1.54 (P-03): la sección de fallos va AHORA
+                // PRIMERO, antes que «Por subir»: un fallo,
+                // un rechazo o un cobro en revisión exige
+                // una decisión humana; lo pendiente sube
+                // solo al volver la conexión (H-01). Se
+                // llama «Requiere atención» y su N es el de
+                // fallos (_totalFallidos): los descartes
+                // por regla van en su grupo y NO suman.
+                // P-GES-14: la sección también sale cuando
+                // SOLO hay descartes por diseño (su total
+                // de fallos es 0 y el aviso de arriba no los
+                // cuenta) o bloqueadas sin nombrar.
+                if (_totalFallidos > 0 ||
+                    _fallidasDiseno.isNotEmpty ||
+                    (_bloqueadas.isNotEmpty &&
+                        !bloqueadasYaNombradas)) ...[
+                  // 1.54 (P-03): cabecera con la acción
+                  // masiva cuando hay 2 o más ops
+                  // reintentables (error o revisión SIN
+                  // veredicto): un toque las reactiva
+                  // todas. La revisión CON veredicto jamás
+                  // se re-empuja (HB01R-01).
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Requiere atención · $_totalFallidos',
+                          style: AppTexto.titulo,
+                        ),
+                      ),
+                      if (reintentablesEnMasa >= 2)
+                        TextButton(
+                          key: const ValueKey('cola-reintentar-todos'),
+                          onPressed: _reintentandoTodasOps
+                              ? null
+                              : _reintentarTodasOps,
+                          child: const Text('Reintentar todos'),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  for (final op in porSubirMias)
-                    _filaOpReciente(context, op),
-                  if (porSubirAjenas.isNotEmpty) ...[
-                    if (porSubirMias.isNotEmpty)
-                      const SizedBox(height: AppEspacio.sm),
-                    Text(
-                      'De otro actor en este teléfono · '
-                      '${porSubirAjenas.length}',
-                      style: AppTexto.secundario
-                          .copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: AppEspacio.sm),
-                    for (final op in porSubirAjenas)
-                      _filaOpReciente(context, op, ajena: true),
-                  ],
-                  if (hayFotosPorSubir) ...[
-                    const SizedBox(height: AppEspacio.sm),
-                    _tarjetaFotos(context),
-                  ],
-                  const SizedBox(height: 16),
-                ],
-                // 1.37 (137-31, CAMPO-G3): los fallidos PRIMERO
-                // y nombrados. El héroe suma CUATRO cubetas y
-                // hasta hoy solo las ops tenían filas — y solo
-                // dentro de la ventana de 30 de recientes —: el
-                // número no se podía reconciliar a simple vista
-                // y un fallo fuera de la ventana no se veía en
-                // ningún sitio. Esta sección nombra cada
-                // elemento con su motivo y su acción; su total
-                // es el mismo del aviso de arriba.
-                // P-GES-14: la sección también sale cuando SOLO
-                // hay descartes por diseño (su total de fallos
-                // es 0 y el aviso de arriba no los cuenta).
-                if (_totalFallidos > 0 || _fallidasDiseno.isNotEmpty) ...[
-                  // 1.50 (B4c-06): el título lleva el
-                  // conteo total de la sección.
-                  Text(
-                    'Qué falló · ${_totalFallidos + _fallidasDiseno.length}',
-                    style: AppTexto.titulo,
-                  ),
-                  if (_totalFallidos > 0) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      _totalFallidos == 1
-                          ? 'Es el elemento del aviso de arriba: '
-                              'aquí está su motivo y su acción.'
-                          : 'Son los $_totalFallidos elementos del '
-                              'aviso de arriba: cada uno con su '
-                              'motivo y su acción.',
-                      style: AppTexto.secundario,
-                    ),
-                  ],
                   const SizedBox(height: 8),
                   // 1.50 (B4c-03): como las fotos (tope de
                   // 12 + botón): la sección no construye
                   // cientos de filas de golpe; el resto se
                   // despliega con el botón ANCHO de la casa.
                   for (final op in (_fallidasMostrarTodas
-                      ? _fallidas
-                      : _fallidas.take(12)))
+                      ? fallidasOrdenadas
+                      : fallidasOrdenadas.take(12)))
                     _filaFallidaOp(context, op),
                   if (!_fallidasMostrarTodas && _fallidas.length > 12) ...[
                     const SizedBox(height: AppEspacio.sm),
@@ -5911,13 +6043,27 @@ class _ColaScreenState extends State<ColaScreen> {
                       ),
                     ),
                   ],
+                  // 1.54 (P-03): el respaldo de bloqueadas
+                  // vive AHORA en esta sección (fusionado
+                  // desde el pliegue «Resumen y detalle»):
+                  // una bloqueada que las filas de arriba no
+                  // nombran se decide aquí, no tras un
+                  // pliegue cerrado.
+                  if (_bloqueadas.isNotEmpty &&
+                      !bloqueadasYaNombradas) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    _bloqueBloqueadas(context),
+                  ],
                   // P-GES-14: los descartes por diseño van en
                   // su propio grupo, nombrados como lo que son
                   // (no son fallos de subida).
                   if (_fallidasDiseno.isNotEmpty) ...[
                     const SizedBox(height: AppEspacio.sm),
                     Text(
-                      'Descartadas por diseño (no son fallos)',
+                      // 1.54 (P-08): el grupo se nombra
+                      // corto y con su conteo, como las
+                      // demás cubetas de la sección.
+                      'No son fallos · ${_fallidasDiseno.length}',
                       style: AppTexto.secundario
                           .copyWith(fontWeight: FontWeight.w700),
                     ),
@@ -5987,6 +6133,38 @@ class _ColaScreenState extends State<ColaScreen> {
                   ],
                   const SizedBox(height: 16),
                 ],
+                if (porSubirSeccion.isNotEmpty || hayFotosPorSubir) ...[
+                  Text(
+                    totalPorSubir > 0
+                        ? 'Por subir · $totalPorSubir'
+                        : 'Por subir',
+                    style: AppTexto.titulo,
+                  ),
+                  const SizedBox(height: 8),
+                  for (final op in porSubirMias)
+                    _filaOpReciente(context, op),
+                  if (porSubirAjenas.isNotEmpty) ...[
+                    if (porSubirMias.isNotEmpty)
+                      const SizedBox(height: AppEspacio.sm),
+                    Text(
+                      // 1.54 (P-08): «actor» es jerga
+                      // interna; de cara al usuario es
+                      // «usuario».
+                      'De otro usuario en este teléfono · '
+                      '${porSubirAjenas.length}',
+                      style: AppTexto.secundario
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                    for (final op in porSubirAjenas)
+                      _filaOpReciente(context, op, ajena: true),
+                  ],
+                  if (hayFotosPorSubir) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    _tarjetaFotos(context),
+                  ],
+                  const SizedBox(height: 16),
+                ],
                 // 1.50 (B4c-03): el encabezado lleva su
                 // conteo (la ventana es de 30 y sin número
                 // no se sabía si se veía todo o una parte).
@@ -6020,7 +6198,7 @@ class _ColaScreenState extends State<ColaScreen> {
                     sinMarco: true,
                     icono: Icons.fact_check_rounded,
                     titulo: _fallidas.isNotEmpty
-                        ? 'Todo está en «Qué falló»'
+                        ? 'Todo está en «Requiere atención»'
                         : 'Todo está en «Por subir»',
                     subtitulo:
                         'Las recientes ya están nombradas arriba, con su motivo y su acción.',
@@ -6080,11 +6258,13 @@ class _ColaScreenState extends State<ColaScreen> {
                                           // bloqueadas que se
                                           // quedan dentro se
                                           // nombran fuera.
-                                          bloqueadasDentro:
-                                              (_bloqueadas.isNotEmpty &&
-                                                      !bloqueadasYaNombradas)
-                                                  ? _bloqueadas.length
-                                                  : 0),
+                                          // 1.54 (P-03): las
+                                          // bloqueadas ya no
+                                          // viven dentro del
+                                          // pliegue (están en
+                                          // «Requiere
+                                          // atención»).
+                                          bloqueadasDentro: 0,
                                       style: AppTexto.minuscula.copyWith(
                                           color: AppColores.textoSecundario(
                                               context)),
@@ -6139,70 +6319,9 @@ class _ColaScreenState extends State<ColaScreen> {
                                 // salieron de este pliegue al primer nivel, bajo
                                 // el botón de sincronizar: aquí dentro eran
                                 // invisibles con el pliegue cerrado.
-                                // 1.39 (GD-08): el espaciador que separaba la
-                                // cola en sencillo del bloque de bloqueadas
-                                // vive ahora DENTRO del if de ese bloque: fuera
-                                // dejaba 16 px muertos cuando el bloque no
-                                // salía.
-                                // v1.2.5 (D15): bloqueadas que necesitan revisión manual.
-                                // 1.38 (DES-BU-03): si todas las bloqueadas ya
-                                // están nombradas en «Qué falló», el bloque no
-                                // sale (sería la tercera presentación del mismo
-                                // fallo); su frase vive en la sección de arriba.
-                                if (_bloqueadas.isNotEmpty &&
-                                    !bloqueadasYaNombradas) ...[
-                                  const SizedBox(height: 16),
-                                  Container(
-                                    padding:
-                                        const EdgeInsets.all(AppEspacio.lg),
-                                    decoration: BoxDecoration(
-                                      color: AppColores.error
-                                          .withValues(alpha: 0.08),
-                                      borderRadius:
-                                          BorderRadius.circular(AppRadio.lg),
-                                      border: Border.all(
-                                          color: AppColores.error
-                                              .withValues(alpha: 0.3)),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            const Icon(
-                                                Icons.warning_amber_rounded,
-                                                color: AppColores.error),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Text(
-                                                '${_bloqueadas.length} ${_bloqueadas.length == 1 ? 'requiere' : 'requieren'} revisión',
-                                                style: AppTexto.titulo.copyWith(
-                                                    color: AppColores.error),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 8),
-                                        const Text(
-                                          'Estas operaciones no se pudieron enviar. '
-                                          'No se reintentarán solas.',
-                                          style: AppTexto.secundario,
-                                        ),
-                                        const SizedBox(height: 8),
-                                        // 1.50 (B4c-12): el respaldo
-                                        // se renderiza con la MISMA
-                                        // fila de «Qué falló»
-                                        // (_filaFallidaOp: contexto,
-                                        // motivo y «Revisar»), no con
-                                        // un ListTile propio pobre.
-                                        for (final b in _bloqueadas)
-                                          _filaFallidaOp(context, b),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                ],
+                                // 1.54 (P-03): el bloque de
+                                // bloqueadas salió de este pliegue
+                                // a la sección «Requiere atención».
                                 // 1.39 (GD-07): fuera la tarjeta de
                                 // comprobantes en error de este pliegue:
                                 // duplicaba las filas de «Qué falló».
