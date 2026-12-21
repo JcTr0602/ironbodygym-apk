@@ -3539,15 +3539,17 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                           ? TextDecoration.lineThrough
                           : null,
                       color: esReverso ? AppColores.error : null)),
-            // Una venta en cola no tiene id de espejo: no se
-            // puede revertir hasta que sincronice (su salida
-            // es el Deshacer de los 15 s al vender).
-            if (!esReverso && !yaReversada && !enCola && !protegida)
-              IconButton(
-                tooltip: 'Revertir',
-                icon: const Icon(Icons.undo_rounded, size: 20),
-                onPressed: () => _revertir(v),
-              ),
+            // 20×20 T2 · m070b-02: el IconButton
+            // «Revertir» permanente de 48 dp sale de la
+            // fila — revertir vive en el DETALLE de la
+            // venta (al que la fila entera lleva), con su
+            // flujo completo (motivo y polvo perdido); en
+            // la fila era un botón de peligro siempre a un
+            // toque junto al importe.
+            // (Una venta en cola no tiene id de espejo: no
+            // se puede revertir hasta que sincronice — su
+            // salida es el Deshacer de los 15 s al vender;
+            // esa regla vive en el detalle.)
           ],
         ),
       )));
