@@ -224,8 +224,16 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   bool get _puedeDecidir => puedeDecidirReportesPlus(
       esDueno: widget.esDueno ?? AuthService().isOwner);
 
+  // 20×20 T5 · S07-54: el bloqueo cubre TODAS las
+  // fases en curso — decidiendo y reintentando también
+  // (nacieron para bloquear durante la decisión y el
+  // predicado no los incluía: algunos caminos solo
+  // miraban _bloqueado).
   bool _bloqueado(ReportePlus r) =>
-      _enCurso.contains(r.id) || _conOpPendiente.contains(r.id);
+      _enCurso.contains(r.id) ||
+      _conOpPendiente.contains(r.id) ||
+      _decidiendo.contains(r.id) ||
+      _reintentando.contains(r.id);
 
   @override
   void initState() {
@@ -489,6 +497,19 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     final vistos = <String>{};
     final filas =
         <({String nombre, String estado, num monto})>[];
+    // 20×20 T5 · S07-57: el SERVIDOR manda — si ya bajó
+    // la fila resuelta, esa es la que se enseña; la de
+    // la sesión solo cubre lo que el servidor aún no
+    // trae (antes la sesión deduplicaba primero y una
+    // fila ya resuelta seguía «en camino»).
+    for (final r in _decididosHoyServidor) {
+      if (!vistos.add(r.id)) continue;
+      filas.add((
+        nombre: r.nombre,
+        estado: r.estado == 'rechazado' ? 'Rechazado' : 'Confirmado',
+        monto: r.monto,
+      ));
+    }
     for (final d in _decididosSesion.reversed) {
       if (!vistos.add(d.reporte.id)) continue;
       // P-GES-50: la fila dice el estado REAL de su op en
@@ -501,14 +522,6 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         estado:
             '${d.confirmado ? 'Confirmado' : 'Rechazado'} · $palabraOp',
         monto: d.monto,
-      ));
-    }
-    for (final r in _decididosHoyServidor) {
-      if (!vistos.add(r.id)) continue;
-      filas.add((
-        nombre: r.nombre,
-        estado: r.estado == 'rechazado' ? 'Rechazado' : 'Confirmado',
-        monto: r.monto,
       ));
     }
     return filas;
@@ -1799,8 +1812,22 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
             controller: _ctrl,
             etiqueta: 'Monto confirmado',
             moneda: 'CUP',
-            onChanged: (_) => setState(() => _exigeSegunda = false),
-            errorText: _errorMonto
+            onChanged: (_) => setState(() {
+                  _exigeSegunda = false;
+                  // 20×20 T5 · S07-76: el error se
+                  // limpia al teclear (antes quedaba
+                  // pegado tras corregirlo).
+                  _errorMonto = false;
+                }),
+            // 20×20 T5 · S07-76: el error se ve EN VIVO
+            // — con el monto inválido el botón nace
+            // apagado (GF-077) pero _errorMonto solo se
+            // armaba en _confirmar, inalcanzable con el
+            // botón apagado: la causa no se veía nunca.
+            errorText: (_errorMonto ||
+                    (_ctrl.text.trim().isNotEmpty &&
+                        !montoConfirmacionPlusValido(
+                            _montoTeclado)))
                 ? 'Escribe un monto válido mayor que 0'
                 : null,
           ),

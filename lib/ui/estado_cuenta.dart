@@ -35,6 +35,11 @@ class EstadoCuentaScreen extends StatefulWidget {
 class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
   bool _cargando = true;
   bool _protegido = false;
+  // 20×20 T5 · S06-121: entre el primer pintado («sin
+  // verificar») y la respuesta del residuo Plus, el
+  // texto NO es enviable: Enviar/Copiar esperan a la
+  // verificación.
+  bool _plusPendiente = false;
   Map<String, dynamic>? _cliente;
   String _texto = '';
 
@@ -149,6 +154,7 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
       _texto = componerTextoCuenta(
           AuthService().session != null ? 'sin verificar' : null);
       _cargando = false;
+      _plusPendiente = AuthService().session != null;
     });
     // Residuo Plus (plu06_ H5a): todo el staff autenticado
     // obtiene dato real de la RPC — su guarda es
@@ -196,6 +202,7 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
       _cliente = cliente;
       _texto = texto;
       _cargando = false;
+      _plusPendiente = false;
     });
   }
 
@@ -291,13 +298,26 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
                       // `accion:` — el botón es dueño de su
                       // vuelo y pinta «Procesando…» mientras
                       // WhatsApp abre, sin bandera local.
-                      accion: _enviarWhatsapp,
+                      // 20×20 T5 · S06-121/S06-123: apagado
+                      // mientras el Plus se verifica y
+                      // cuando no hay teléfono (el motivo
+                      // ya va junto al botón, F2G-05: un
+                      // botón activo que solo repite el
+                      // aviso por snack era un callejón).
+                      accion: (_plusPendiente ||
+                              telefonoEfectivoWa(_cliente!).isEmpty)
+                          ? null
+                          : _enviarWhatsapp,
                     ),
                     const SizedBox(height: AppEspacio.sm),
                     BotonSecundario(
                       texto: 'Copiar texto',
                       icono: Icons.copy_rounded,
-                      onPressed: () async {
+                      // 20×20 T5 · S06-121: copiar también
+                      // espera a la verificación del Plus.
+                      onPressed: _plusPendiente
+                          ? null
+                          : () async {
                         // 1.50 (A6c-32): el portapapeles
                         // también puede lanzar; se avisa en
                         // vez de morir en silencio.

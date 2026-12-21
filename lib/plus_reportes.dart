@@ -34,6 +34,7 @@ import 'dart:convert';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_log.dart';
 import 'invitados.dart' show instanteServidorHabana;
 import 'localdb.dart';
 
@@ -178,7 +179,14 @@ List<ReportePlus> ordenarPorVentanaPlus(List<ReportePlus> lista) {
     }
     if (va == null) return 1;
     if (vb == null) return -1;
-    return va.compareTo(vb);
+    final porVentana = va.compareTo(vb);
+    if (porVentana != 0) return porVentana;
+    // 20×20 T5 · M13-02: el contrato declara «el
+    // desempate es la creación» también con ventanas
+    // no nulas iguales — antes devolvía 0 y mandaba
+    // el orden de entrada.
+    return (a.creadoEn ?? DateTime(9999))
+        .compareTo(b.creadoEn ?? DateTime(9999));
   });
   return copia;
 }
@@ -222,6 +230,14 @@ Duration? restoVentanaMasUrgentePlus(
     final cierre = ventanaCierrePlus(r);
     if (cierre == null) continue;
     final resto = cierre.difference(ahora);
+    // 20×20 T5 · M13-01: un resto ya vencido (≤ 0) NO
+    // es «el más urgente»: tapaba el aviso de otro
+    // reporte a ≤ 2 h de cerrar (ventanaPlusAprieta
+    // exige resto > 0 y el mínimo vencido lo dejaba
+    // siempre fuera). El vencido se dice en su
+    // tarjeta; aquí manda la ventana ABIERTA más
+    // próxima.
+    if (resto <= Duration.zero) continue;
     if (menor == null || resto < menor) menor = resto;
   }
   return menor;
@@ -623,6 +639,27 @@ bool formaReportesPlusValida(dynamic res) {
   return false;
 }
 
+/// 20×20 T5 · M13-04 (MATIZADO): cuántas filas crudas
+/// descarta el parser (sin id/invitado o no-Map): la
+/// bandeja puede quedar vacía-con-éxito solo si TODAS
+/// vienen sin id, y ese caso ya no es invisible — el
+/// servicio lo cuenta y lo deja en bitácora.
+int contarDescartesReportesPlus(dynamic res) {
+  final lista = res is Map ? (res['reportes'] ?? res['pendientes']) : res;
+  if (lista is! List) return 0;
+  var n = 0;
+  for (final j in lista) {
+    if (j is! Map) {
+      n++;
+    } else if (ReportePlus.fromJson(
+            j.map((k, v) => MapEntry('$k', v))) ==
+        null) {
+      n++;
+    }
+  }
+  return n;
+}
+
 List<ReportePlus> parsearReportesPlus(dynamic res) {
   final lista = res is Map ? (res['reportes'] ?? res['pendientes']) : res;
   // Lote 1.35 (SL-1 · BG-01): el contrato de esta función es
@@ -714,6 +751,14 @@ class PlusReportesService {
             'respuesta de reportes Plus');
       }
       final pagina = parsearReportesPlus(res);
+      // 20×20 T5 · M13-04: los descartes del parser se
+      // cuentan en bitácora (antes la fila sin id se
+      // perdía en silencio).
+      final descartes = contarDescartesReportesPlus(res);
+      if (descartes > 0) {
+        AppLog.error('plus_reportes', 'filas_descartadas_sin_id',
+            d: '$descartes');
+      }
       // F1F-19: el fin de página se decide por la página
       // CRUDA del servidor, no por la parseada — una fila
       // descartada por el parser en una página llena
