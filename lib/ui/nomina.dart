@@ -2619,31 +2619,40 @@ class _NominaScreenState extends State<NominaScreen> {
                 Text(
                     'Al recalcular, la nómina de '
                     '${personaF.nombre} ya no es la '
-                    'que confirmaste '
-                    '(${fmtMonto(netoLiq)} CUP):',
+                    'que confirmaste:',
                     style: AppTexto.subtitulo),
                 const SizedBox(height: AppEspacio.sm),
+                // 20×20 T3 · S08-26: antes → ahora en
+                // CADA línea del desglose — antes solo se
+                // enseñaba la cifra nueva y el neto
+                // confirmado quedaba en la frase inicial.
                 Text('Clientes que pagaron: '
-                    '$pagaronF × '
+                    '$_clientesPagados → $pagaronF × '
                     '${fmtMonto(fotoF.tarifa.toDouble())} CUP'),
-                Text('Base: ${fmtMonto(baseF)} CUP'),
+                Text('Base: ${fmtMonto(baseLiq)} → '
+                    '${fmtMonto(baseF)} CUP'),
                 // F2B-18 (054-01 ALTA): el desglose pinta
                 // TAMBIÉN los negativos — un bono negativo
                 // entra en la liquidación y la suma visible
                 // debe explicar el neto que se confirma.
-                if (bonoF != 0)
-                  Text('Bono: ${fmtMonto(bonoF)} CUP'),
-                if (comisionF != 0)
+                if (bonoLiq != 0 || bonoF != 0)
+                  Text('Bono: ${fmtMonto(bonoLiq)} → '
+                      '${fmtMonto(bonoF)} CUP'),
+                if (comisionLiq != 0 || comisionF != 0)
                   Text('Comisión por dosis: '
+                      '${fmtMonto(comisionLiq)} → '
                       '${fmtMonto(comisionF)} CUP'),
-                if (adelantosF != 0)
+                if (adelantosLiq != 0 || adelantosF != 0)
                   Text('Adelantos: '
+                      '−${fmtMonto(adelantosLiq)} → '
                       '−${fmtMonto(adelantosF)} CUP'),
-                if (deudaF != 0)
+                if (deudaLiq != 0 || deudaF != 0)
                   Text('Deuda del mes anterior: '
+                      '−${fmtMonto(deudaLiq)} → '
                       '−${fmtMonto(deudaF)} CUP'),
                 const Divider(),
                 Text('Neto a pagar: '
+                    '${fmtMonto(netoLiq)} → '
                     '${fmtMonto(netoF)} CUP',
                     style: AppTexto.subtitulo),
                 const SizedBox(height: AppEspacio.sm),
