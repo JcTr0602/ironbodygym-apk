@@ -285,7 +285,18 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
       _topTotales = topTotales;
       _cargando = false;
     });
-    await _cargarReservasPendientes();
+    // 20×20 T3 · m002-01: la carga de reservas va
+    // cercada TAMBIÉN aquí — sus lecturas ya se aíslan
+    // dentro (A8c-29), pero un fallo en su
+    // post-proceso (el conteo de la insignia) aún podía
+    // tumbar el catálogo sano marcando _errorCarga.
+    // Las reservas degradan solas; el catálogo, no.
+    try {
+      await _cargarReservasPendientes();
+    } catch (e) {
+      AppLog.error('suplementos', 'reservas_tras_carga_fallo',
+          d: '$e');
+    }
   }
 
   // 1.34 Campo 2 (P-5, disciplina D-08): derivados
