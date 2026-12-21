@@ -1030,14 +1030,7 @@ class _TabCajaState extends State<_TabCaja> {
                         style: AppTexto.subtitulo),
                     const SizedBox(height: AppEspacio.xs),
                     Text(
-                      [
-                        for (final x in _sinAplicar)
-                          if (x.telegramId == tid)
-                            '${fmtMonto(x.monto)} CUP',
-                        for (final x in _sinAplicarUsd)
-                          if (x.telegramId == tid)
-                            '${fmtMonto(x.monto)} USD',
-                      ].join(' · '),
+                      _lineaSinAplicar(tid),
                       style:
                           AppTexto.conTabulares(AppTexto.metrica),
                     ),
@@ -1090,6 +1083,29 @@ class _TabCajaState extends State<_TabCaja> {
             () => _irYRefrescar(const GastosScreen())),
       ],
     );
+  }
+
+  /// 20×20 T2 · m045a-02: la línea de importes de una
+  /// tarjeta «Recogido sin aplicar»: el TOTAL por moneda
+  /// de ese entrenador (antes la línea enumeraba cada
+  /// recogida y obligaba a sumar a mano); con varias
+  /// recogidas en la misma moneda, el conteo viaja junto
+  /// al total para que la enumeración no se pierda.
+  String _lineaSinAplicar(int tid) {
+    String parte(
+        List<({int telegramId, String nombre, double monto})> fuente,
+        String moneda) {
+      final deEl = [for (final x in fuente) if (x.telegramId == tid) x];
+      if (deEl.isEmpty) return '';
+      final total = deEl.fold<double>(0, (s, x) => s + x.monto);
+      return '${fmtMonto(total)} $moneda'
+          '${deEl.length > 1 ? ' (${deEl.length} recogidas)' : ''}';
+    }
+
+    return [
+      parte(_sinAplicar, 'CUP'),
+      parte(_sinAplicarUsd, 'USD'),
+    ].where((p) => p.isNotEmpty).join(' · ');
   }
 
   Widget _enlace(
