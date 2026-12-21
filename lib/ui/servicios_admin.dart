@@ -426,27 +426,36 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
     // StatefulWidget dueño de su controlador (antes se creaba
     // en el método y NUNCA se disponía). Devuelve las dosis
     // por Navigator.pop; cancelar devuelve null.
-    final dosis = await showDialog<int>(
-      context: context,
-      builder: (_) => _DialogoRellenarPomo(
-        nombreTitular: _nombrePersona(
-            (pomo['titular_telegram_id'] as num?)?.toInt()),
-        saldoPrincipal: saldoPrincipal,
-        saldoActual: pomo['saldo_local'],
-      ),
-    );
-    if (dosis == null) return false;
-    try {
-      await reponerPomoServicio(
-        pomoDestinoId: (pomo['id'] as num).toInt(),
-        dosis: dosis,
+    // 20×20 T3 · m078-02: si el SERVICIO rechaza (el
+    // principal se movió en el servidor), el diálogo REABRE
+    // con las dosis tecleadas — antes el await corría tras
+    // cerrar y el rechazo perdía lo escrito.
+    int? dosisIni;
+    while (true) {
+      final dosis = await showDialog<int>(
+        context: context,
+        builder: (_) => _DialogoRellenarPomo(
+          nombreTitular: _nombrePersona(
+              (pomo['titular_telegram_id'] as num?)?.toInt()),
+          saldoPrincipal: saldoPrincipal,
+          saldoActual: pomo['saldo_local'],
+          dosisInicial: dosisIni,
+        ),
       );
-      _aviso('Pomo rellenado');
-      await _cargar();
-      return true;
-    } catch (e) {
-      _aviso(_limpio(e), error: true);
-      return false;
+      if (dosis == null) return false;
+      try {
+        await reponerPomoServicio(
+          pomoDestinoId: (pomo['id'] as num).toInt(),
+          dosis: dosis,
+        );
+        _aviso('Pomo rellenado');
+        await _cargar();
+        return true;
+      } catch (e) {
+        _aviso(_limpio(e), error: true);
+        if (!mounted) return false;
+        dosisIni = dosis;
+      }
     }
   }
 
@@ -1177,11 +1186,15 @@ class _DialogoRellenarPomo extends StatefulWidget {
   final String nombreTitular;
   final int saldoPrincipal;
   final Object? saldoActual;
+  // 20×20 T3 · m078-02: dosis tecleadas a conservar cuando
+  // el diálogo reabre tras un rechazo del servicio.
+  final int? dosisInicial;
 
   const _DialogoRellenarPomo({
     required this.nombreTitular,
     required this.saldoPrincipal,
     required this.saldoActual,
+    this.dosisInicial,
   });
 
   @override
@@ -1190,8 +1203,17 @@ class _DialogoRellenarPomo extends StatefulWidget {
 }
 
 class _DialogoRellenarPomoState extends State<_DialogoRellenarPomo> {
-  final _dosisCtrl = TextEditingController();
+  late final TextEditingController _dosisCtrl;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _dosisCtrl = TextEditingController(
+        text: widget.dosisInicial == null
+            ? ''
+            : '${widget.dosisInicial}');
+  }
 
   @override
   void dispose() {
