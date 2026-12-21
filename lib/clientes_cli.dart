@@ -15,6 +15,7 @@
 ///   ([consecuenciaMetodoCobro]).
 library;
 
+import 'app_log.dart';
 import 'carga_honesta.dart';
 import 'localdb.dart';
 import 'negocio.dart';
@@ -45,8 +46,17 @@ class GuardiaAccionSensible {
     _enCurso = true;
     try {
       return await accion();
-    } catch (_) {
-      return DesenlaceAccion.fallo;
+    } catch (e) {
+      // 20×20 T3 · CLI-01: una excepción NO controlada a
+      // mitad de la acción no es un «fallo» declarado —
+      // la acción pudo haber quedado aplicada: el
+      // desenlace honesto es SIN CONFIRMAR (el que la
+      // propia doc de la clase manda nombrar), con su
+      // bitácora. El fallo declarado lo devuelve la
+      // propia acción cuando sabe que no se hizo.
+      AppLog.error('ficha', 'accion_sensible_sin_confirmar',
+          d: '$e');
+      return DesenlaceAccion.sinConfirmar;
     } finally {
       _enCurso = false;
     }
