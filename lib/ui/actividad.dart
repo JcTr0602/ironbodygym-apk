@@ -793,6 +793,20 @@ bool esFiadoActividad(Map<String, dynamic> a) {
       !bajo.contains('saldado');
 }
 
+/// ACT-153 P-09: ¿la fila es una op en cola CON PROBLEMA
+/// (error al subir / a revisar / rechazada)? Esas ops NO
+/// suman en ningún total: hasta la 1.52 la valoración de la
+/// cola no miraba el estado y un cobro en error movía el
+/// «Total cobrado», el subtotal del día y la comparativa
+/// como si el dinero estuviera confirmado. La cola SANA
+/// (pendiente/enviada) sí suma, como siempre: es dinero
+/// cobrado en el mostrador. Pura.
+bool conProblemaDeSubidaActividad(Map<String, dynamic> a) {
+  if (a['_en_cola'] != true) return false;
+  final e = '${a['_estado_op'] ?? ''}';
+  return e == 'error' || e == 'necesita_revision' || e == 'rechazada';
+}
+
 /// ACT-IMPL-2: montos (cup, usd) de un ítem del feed
 /// prefiriendo el dinero estructurado (monto_cup/monto_usd
 /// que el servidor estampa) y cayendo al parseo del detalle
@@ -4761,6 +4775,8 @@ class _ActividadScreenState extends State<ActividadScreen>
       double cup = 0, usd = 0;
       // F2F-04 (103-01): fiado fuera del total en ambas ramas.
       if (_esFiado(a)) continue;
+      // ACT-153 P-09: la op con problema tampoco suma.
+      if (conProblemaDeSubidaActividad(a)) continue;
       if (a['_en_cola'] == true) {
         cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         usd = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
@@ -4818,6 +4834,9 @@ class _ActividadScreenState extends State<ActividadScreen>
         // fila pintaba el fiado con «+» verde mientras el del
         // servidor se excluía. Dinero mal rotulado.
         if (_esFiado(a)) continue;
+        // ACT-153 P-09: error / a revisar / rechazada no
+        // suman (la pendiente y la enviada sanas sí).
+        if (conProblemaDeSubidaActividad(a)) continue;
         cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         u = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
         cat = _categoriaDe('${a['accion'] ?? ''}');
@@ -4870,6 +4889,9 @@ class _ActividadScreenState extends State<ActividadScreen>
       // comentario de esta función y contra _kpi y
       // _totalEnRango, que sí lo excluyen primero.
       if (_esFiado(a)) continue;
+      // ACT-153 P-09: la op con problema no suma tampoco
+      // en la cabecera del grupo.
+      if (conProblemaDeSubidaActividad(a)) continue;
       if (a['_en_cola'] == true) {
         cup += (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         usd += (a['_monto_usd'] as num?)?.toDouble() ?? 0;
