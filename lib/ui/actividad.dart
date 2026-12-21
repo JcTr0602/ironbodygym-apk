@@ -979,6 +979,12 @@ class _ActividadScreenState extends State<ActividadScreen>
   // pintaba como «no hay». Con _errorCarga la pantalla
   // distingue error de vacío (EstadoError + Reintentar).
   String? _errorCarga;
+  // 20×20 T3 · S01-140: el doble fallo de espejo en un
+  // no-dueño oculta el feed entero (fail-closed A10-15):
+  // ese vacío NO es «sin actividad» y se anuncia como
+  // tal, con bitácora — antes el clear no dejaba ni
+  // estado ni registro.
+  bool _feedOcultoSinVerificar = false;
   // A10-14·c: la última carga leyó la cola de ops solo en
   // parte (alguna op falló al fusionarse o el bloque
   // entero falló): el feed se muestra, pero se avisa de
@@ -1637,6 +1643,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       });
     }
     var nombresProtegidosFallo = false;
+    var feedOcultoCarga = false;
     // P2#2 (Argón): un protegido nunca entra en la lista de un
     // no-dueño, ni su nombre ni su foto ni su teléfono se precargan.
     // Para el dueño esVistaProtegida es false y no se quita nada.
@@ -1687,7 +1694,13 @@ class _ActividadScreenState extends State<ActividadScreen>
       // nombre) en un no-dueño = no se puede garantizar
       // que ningún detalle nombre a un protegido: se
       // oculta el feed completo en esta carga.
+      // 20×20 T3 · S01-140: el ocultamiento queda en
+      // bitácora y en estado visible — el feed vacío
+      // por no poder verificar no se confunde con
+      // «sin actividad».
       if (espejoPorIdsFallo && nombresProtegidosFallo) {
+        AppLog.error('actividad', 'feed_oculto_sin_verificar');
+        feedOcultoCarga = true;
         lista.clear();
       }
     }
@@ -1782,6 +1795,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       _serie = serieCarga;
       _tasaUsd = tasaCarga;
       _cacheIlegible = cacheIlegible;
+      _feedOcultoSinVerificar = feedOcultoCarga;
       _items = lista;
       _cargando = false;
       _feedRecortado = nMeta >= 500;
@@ -4235,6 +4249,30 @@ class _ActividadScreenState extends State<ActividadScreen>
                 ],
               ),
             ),
+          // 20×20 T3 · S01-140: el feed oculto por el
+          // doble fallo de espejo se anuncia como lo
+          // que es — no como un vacío cualquiera.
+          if (_feedOcultoSinVerificar && _items.isEmpty)
+            Padding(
+              padding:
+                  const EdgeInsets.fromLTRB(AppEspacio.lg, 0, AppEspacio.lg, 8),
+              child: AvisoEstado(
+                tipo: TipoAviso.error,
+                texto: 'No se pudo verificar la actividad',
+                detalle: 'El espejo de clientes no se pudo '
+                    'leer dos veces seguidas: por seguridad '
+                    'no se muestra el registro en esta carga.',
+                acciones: [
+                  TextButton.icon(
+                    onPressed: _cargar,
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
+                    icon: const Icon(Icons.refresh_rounded,
+                        color: Colors.white, size: 18),
+                    label: const Text('Reintentar'),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             // 1.22 Diseño Bloque 1 (T7+T4): cruce entre
             // estados con key por TIPO de estado y esqueletos
@@ -5194,7 +5232,11 @@ class _HojaFiltrosActividad extends StatefulWidget {
     required this.alGuardarActuales,
     // 1.36 H-C3 (136-999, GF-032): ¿hay tasa USD para
     // comparar montos en el filtro?
-    this.tasaDisponible = true,
+    // 20×20 T3 · S01-191: el default es FALSE — con
+    // `true`, quien omita el parámetro ofrecía comparar
+    // montos en USD sin tasa real. El llamador real lo
+    // pasa siempre explícito (`_tasaUsd > 1.0`).
+    this.tasaDisponible = false,
     // 1.50 (B4d-05): contador en vivo (predicado del padre).
     this.contarCon,
   });
