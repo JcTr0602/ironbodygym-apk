@@ -247,6 +247,14 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
   /// (fail-closed), no ofrecido como si no hubiera conversión.
   bool _conversionNoVerificada = false;
 
+  /// 20×20 T4 · S03-140: la lectura de la conversión está
+  /// EN VUELO (nace en true y solo baja cuando la lectura
+  /// asienta, bien o mal). Sin este estado, la ventana
+  /// inicial pintaba la rama «sin acceso» — y ofrecía
+  /// «Generar PIN» — antes de saber si el cliente viene
+  /// de una conversión: PIN sobre información sin verificar.
+  bool _conversionEnVerificacion = true;
+
   @override
   void initState() {
     super.initState();
@@ -282,6 +290,13 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
       _recienGenerado = false;
       _conversionPendiente = false;
       _conversionNoVerificada = false;
+      // 20×20 T4 · S03-141: el reset olvidaba
+      // _sinConfirmar — el aviso «puede haberse aplicado»
+      // del cliente ANTERIOR se filtraba a la ficha nueva.
+      // Y la conversión del nuevo cliente nace sin
+      // verificar (S03-140), como al montar.
+      _sinConfirmar = false;
+      _conversionEnVerificacion = true;
       _alMontar();
     }
   }
@@ -299,6 +314,8 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
           // o no conversión.
           _conversionNoVerificada = false;
           _conversionPendiente = ids.contains(idCarga);
+          // 20×20 T4 · S03-140: la lectura asentó.
+          _conversionEnVerificacion = false;
         });
       }
     } catch (e) {
@@ -308,7 +325,15 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
       // con su lectura.
       AppLog.error('ficha acceso conversión pendiente', '$e');
       if (mounted && widget.clienteId == idCarga) {
-        setState(() => _conversionNoVerificada = true);
+        setState(() {
+          _conversionNoVerificada = true;
+          // 20×20 T4 · S03-142: un reintento fallido no
+          // deja un _conversionPendiente previo vivo: la
+          // rama que manda es la de no-verificada (y su
+          // clave en CruceEstados ya existe).
+          _conversionPendiente = false;
+          _conversionEnVerificacion = false;
+        });
       }
     }
   }
@@ -410,8 +435,15 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
           OutlinedButton.icon(
             icon: const Icon(Icons.refresh_rounded, size: 18),
             label: const Text('Reintentar'),
-            onPressed: () =>
-                unawaited(_cargarConversionPendiente()),
+            // 20×20 T4 · S03-147: el reintento de la
+            // conversión lleva su guarda en vuelo — antes
+            // cada toque lanzaba otra lectura concurrente.
+            onPressed: _conversionEnVerificacion
+                ? null
+                : () {
+                    setState(() => _conversionEnVerificacion = true);
+                    unawaited(_cargarConversionPendiente());
+                  },
           ),
         ],
       );
@@ -428,6 +460,16 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
           Text('PIN recién generado desde esta ficha.',
               style: AppTexto.secundario),
         ],
+      );
+    } else if (acceso == null && _conversionEnVerificacion) {
+      // 20×20 T4 · S03-140: la conversión aún se está
+      // comprobando — la sección se pinta «verificando»,
+      // jamás la rama «sin acceso» con su botón de PIN
+      // sobre información sin verificar.
+      contenido = const FilaVerificandoFicha(
+        texto: 'Verificando acceso…',
+        expandido: false,
+        estilo: AppTexto.secundario,
       );
     } else if (acceso == null) {
       // Sin acceso VERIFICADO (dueño con el caché cargado) o
@@ -446,11 +488,28 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
               style: AppTexto.secundario),
           const SizedBox(height: AppEspacio.sm),
           FilledButton.icon(
-            icon: const Icon(Icons.key_rounded, size: 18),
-            label: const Text('Generar PIN para App'),
-            onPressed: _generandoPin
+            // 20×20 T4 · S03-147: en vuelo se VE — spinner
+            // y etiqueta de la acción, no un botón mudo
+            // deshabilitado.
+            icon: _generandoPin
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.key_rounded, size: 18),
+            label: Text(
+                _generandoPin ? 'Generando…' : 'Generar PIN para App'),
+            // 20×20 T4 · S03-151: la guarda mira las DOS
+            // operaciones en vuelo, como el resto de ramas.
+            // 20×20 T4 · S03-140: la vía directa exige la
+            // verificación de ESTA sesión — con la foto
+            // solo persistida se va por la confirmación,
+            // como cuando no se pudo verificar.
+            onPressed: (_generandoPin || _revocando)
                 ? null
-                : () => _generarPinSinAcceso(verificado: verificado),
+                : () => _generarPinSinAcceso(
+                    verificado: verificado && !cache.esPersistido),
           ),
         ],
       );
@@ -479,8 +538,17 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
               // ramas: «<verbo del estado> con PIN nuevo»,
               // icono de llave y el mismo diálogo
               // «Generar PIN nuevo» (020-01, 020-02).
-              icon: const Icon(Icons.key_rounded, size: 18),
-              label: const Text('Reactivar con PIN nuevo'),
+              // 20×20 T4 · S03-147: en vuelo, spinner y
+              // «Generando…» en vez de botón mudo.
+              icon: _generandoPin
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.key_rounded, size: 18),
+              label: Text(
+                  _generandoPin ? 'Generando…' : 'Reactivar con PIN nuevo'),
               onPressed:
                   _generandoPin ? null : _confirmarYGenerar,
             ),
@@ -513,8 +581,17 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
               // de la pantalla de detalle conserva el PIN:
               // son operaciones distintas y ya no comparten
               // nombre.
-              icon: const Icon(Icons.key_rounded, size: 18),
-              label: const Text('Desbloquear con PIN nuevo'),
+              // 20×20 T4 · S03-147: en vuelo, spinner y
+              // «Generando…» en vez de botón mudo.
+              icon: _generandoPin
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.key_rounded, size: 18),
+              label: Text(
+                  _generandoPin ? 'Generando…' : 'Desbloquear con PIN nuevo'),
               onPressed:
                   _generandoPin ? null : _confirmarYGenerar,
             ),
@@ -540,8 +617,18 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('Regenerar PIN'),
+                  // 20×20 T4 · S03-147: en vuelo, spinner y
+                  // etiqueta de la acción en curso.
+                  icon: _generandoPin
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child:
+                              CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(
+                      _generandoPin ? 'Regenerando…' : 'Regenerar PIN'),
                   // 1.29 (D-B1-09): deshabilitado con cualquier
                   // operación en vuelo, como las demás ramas.
                   onPressed: (_generandoPin || _revocando)
@@ -558,12 +645,23 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
                     // o revoca, el botón deshabilitado se
                     // APAGA (icono y texto en secundario);
                     // el rojo fijo se leía como activo.
-                    icon: Icon(Icons.block_rounded,
-                        size: 18,
-                        color: (_generandoPin || _revocando)
-                            ? AppColores.textoSecundario(context)
-                            : AppColores.error),
-                    label: Text('Revocar',
+                    // 20×20 T4 · S03-147: si la operación en
+                    // vuelo es la PROPIA revocación, el botón
+                    // lo dice (spinner + «Revocando…»).
+                    icon: _revocando
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColores.textoSecundario(context)),
+                          )
+                        : Icon(Icons.block_rounded,
+                            size: 18,
+                            color: (_generandoPin || _revocando)
+                                ? AppColores.textoSecundario(context)
+                                : AppColores.error),
+                    label: Text(_revocando ? 'Revocando…' : 'Revocar',
                         style: TextStyle(
                             color: (_generandoPin || _revocando)
                                 ? AppColores.textoSecundario(context)
@@ -610,6 +708,23 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
                   ),
                 ),
               const SizedBox(height: AppEspacio.sm),
+              // 1.50 A6b-26: estado incierto visible tras
+              // un timeout (la verificación ya recargó el
+              // estado; la marca queda hasta un éxito real).
+              // 20×20 T4 · S03-146: el aviso crítico ya no
+              // va en metadato BAJO el contenido y los
+              // botones — ese aviso decide reintentos sobre
+              // la cuenta del cliente: va protagonista,
+              // antes del estado, como AvisoEstado.
+              if (_sinConfirmar) ...[
+                const AvisoEstado(
+                  tipo: TipoAviso.aviso,
+                  texto: 'Última acción sin confirmar: puede '
+                      'haberse aplicado. El estado de abajo es '
+                      'el verificado; reintentar es manual.',
+                ),
+                const SizedBox(height: AppEspacio.sm),
+              ],
               // 1.36 H-B1 (136-323): las ramas del
               // contenido (verificando → sin conexión →
               // estados del acceso) cruzan con la
@@ -622,24 +737,16 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
                             ? 'sin-conexion'
                             : _conversionPendiente
                                 ? 'conversion'
-                                : _recienGenerado
-                                    ? 'recien'
-                                    : 'sin-acceso')
+                                : _conversionNoVerificada
+                                    ? 'conversion-no-verificada'
+                                    : _recienGenerado
+                                        ? 'recien'
+                                        : _conversionEnVerificacion
+                                            ? 'conversion-verificando'
+                                            : 'sin-acceso')
                     : acceso.estado,
                 child: contenido,
               ),
-              // 1.50 A6b-26: estado incierto visible tras
-              // un timeout (la verificación ya recargó el
-              // estado; la marca queda hasta un éxito real).
-              if (_sinConfirmar) ...[
-                const SizedBox(height: AppEspacio.sm),
-                Text(
-                  'Última acción sin confirmar: puede haberse aplicado. '
-                  'El estado de arriba es el verificado; reintentar es manual.',
-                  style: AppTexto.metadato.copyWith(
-                      color: AppColores.alertaTexto(context)),
-                ),
-              ],
               const SizedBox(height: AppEspacio.md),
               // 1.39 (Argón M2-16c): el pie es SOLO del
               // dueño (los tres botones del Wrap lo son):
@@ -845,16 +952,45 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
           // lectura y nada de fracaso anunciado.
           if (e is TimeoutException) {
             AccesoAppCache.instance.invalidar();
-            await AccesoAppCache.instance.cargar();
+            // 20×20 T4 · S03-150: la recarga ahora SÍ se
+            // lee — antes se recargaba y se marcaba «sin
+            // confirmar» SIEMPRE, también cuando la foto
+            // verificada ya decía que la revocación se
+            // aplicó (o que no se aplicó): el aviso
+            // incierto empujaba a reintentar a ciegas una
+            // revocación que ya constaba hecha.
+            final okRecarga =
+                await AccesoAppCache.instance.cargar();
             if (!mounted) return;
-            setState(() => _sinConfirmar = true);
-            mostrarSnack(context,
-                'Sin confirmar: la revocación tardó '
-                'demasiado y puede haberse aplicado. Se '
-                'verificó el estado: revisa la ficha antes '
-                'de reintentar.',
-                significado: SignificadoChip.alerta,
-                duracion: const Duration(seconds: 8));
+            final tras =
+                AccesoAppCache.instance.obtener(widget.clienteId);
+            if (okRecarga &&
+                (tras == null ||
+                    tras.estado == 'revocado' ||
+                    tras.estado == 'inactivo')) {
+              // Verificado: la revocación SE aplicó.
+              setState(() => _sinConfirmar = false);
+              mostrarSnack(context, 'Acceso revocado',
+                  significado: SignificadoChip.exito);
+            } else if (okRecarga) {
+              // Verificado: NO se aplicó (sigue activo) —
+              // sin incertidumbre: el reintento es seguro.
+              setState(() => _sinConfirmar = false);
+              mostrarSnack(context,
+                  'La revocación no se aplicó: el acceso '
+                  'sigue activo. Puedes reintentarlo.',
+                  significado: SignificadoChip.error,
+                  duracion: const Duration(seconds: 6));
+            } else {
+              setState(() => _sinConfirmar = true);
+              mostrarSnack(context,
+                  'Sin confirmar: la revocación tardó '
+                  'demasiado y puede haberse aplicado. Se '
+                  'intentó verificar el estado: revisa la '
+                  'ficha antes de reintentar.',
+                  significado: SignificadoChip.alerta,
+                  duracion: const Duration(seconds: 8));
+            }
             return;
           }
           mostrarSnack(context, 'Error al revocar: ${mensajeErrorAmable(e)}',
@@ -871,7 +1007,10 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
   /// toque lanzaba dos RPC y el segundo PIN invalidaba al
   /// primero, pudiendo compartirse el inválido.
   Future<void> _generarPin() async {
-    if (_generandoPin) return;
+    // 20×20 T4 · S03-151: la guarda mira también
+    // _revocando — solo _generandoPin dejaba una carrera
+    // generar-PIN contra una revocación en vuelo.
+    if (_generandoPin || _revocando) return;
     setState(() => _generandoPin = true);
     await _generarPinCuerpo();
   }
@@ -908,7 +1047,18 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
       if (pin.isEmpty) throw 'El servidor no devolvió el PIN';
       // A6: invalidar antes de recargar (foto post-mutación).
       AccesoAppCache.instance.invalidar();
-      await AccesoAppCache.instance.cargar();
+      // 20×20 T4 · S03-149: el PIN YA existe en el
+      // servidor — si la recarga de la foto falla, el modal
+      // sale IGUAL: antes el fallo caía en el catch y se
+      // anunciaba «Error al generar PIN» con el PIN válido
+      // sin entregar. La recarga fallida se registra y la
+      // sección se lee «recién generado» si la foto no lo
+      // enseña (ese es justamente su para qué).
+      try {
+        await AccesoAppCache.instance.cargar();
+      } catch (e) {
+        AppLog.error('ficha_acceso_app', 'pin_recarga_fallo', d: '$e');
+      }
       if (mounted) {
         setState(() {
           _sinConexion = false;

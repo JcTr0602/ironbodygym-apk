@@ -162,6 +162,7 @@ void main() {
         clientes: clientes, invitados: invitados, consulta: 'Jctr');
     expect(r.single.id, '205');
     expect(r.single.esInvitado, isFalse);
-    expect(r.single.detalle, 'Cliente #205');
+    // 20×20 T4 · S13-33: el detalle enseña el teléfono.
+    expect(r.single.detalle, 'Cliente #205 · 58191577');
   });
 }

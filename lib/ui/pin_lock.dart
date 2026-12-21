@@ -196,6 +196,10 @@ class _PinLockScreenState extends State<PinLockScreen>
         _cerrandoSesion ||
         _comprobandoBloqueo ||
         _bloqueado ||
+        // 20×20 T4 · S19 D-03: con el guardado dañado el
+        // teclado también es inerte — ningún PIN puede
+        // verificar y teclear solo quemaba intentos.
+        _pinDanado ||
         _pin.length >= 4) {
       return;
     }
@@ -229,10 +233,13 @@ class _PinLockScreenState extends State<PinLockScreen>
           if (!mounted) return;
           Navigator.of(context).pop(true);
         } else {
-          setState(() {
-            _verificando = false;
-            _pin = '';
-          });
+          // 20×20 T4 · S19 D-04: _verificando NO se libera
+          // hasta que la comprobación de bloqueo resuelve.
+          // Liberarlo antes dejaba el teclado vivo en esa
+          // ventana y un PIN parcial tecleado podía
+          // sobrevivir a la aparición del bloqueo. El PIN
+          // tecleado sí se limpia ya.
+          setState(() => _pin = '');
           // 1.28 (M5-A7/R1M5-4): verificarPin devuelve el
           // mismo false por PIN erróneo y por bloqueo de
           // intentos; la pantalla distingue preguntando el
@@ -264,6 +271,7 @@ class _PinLockScreenState extends State<PinLockScreen>
               setState(() => _error = 'PIN incorrecto');
             }
           }
+          if (mounted) setState(() => _verificando = false);
         }
       } catch (_) {
         if (!mounted) return;
@@ -286,6 +294,9 @@ class _PinLockScreenState extends State<PinLockScreen>
         _verificando ||
         _cerrandoSesion ||
         _comprobandoBloqueo ||
+        // 20×20 T4 · S19 D-03: borrar comparte la inercia
+        // del guardado dañado, como teclear.
+        _pinDanado ||
         _bloqueado) {
       return;
     }
@@ -375,8 +386,14 @@ class _PinLockScreenState extends State<PinLockScreen>
     // deshabilitado para todo el teclado (teclear, borrar,
     // opacidad y toque): bloqueado, comprobando,
     // verificando o cerrando sesión lo dejan inerte igual.
-    final tecladoInerte =
-        _bloqueado || _comprobandoBloqueo || _verificando || _cerrandoSesion;
+    // 20×20 T4 · S19 D-03: el guardado dañado también —
+    // ningún PIN puede verificar; la salida sigue siendo
+    // «Olvidé mi PIN», que vive fuera del teclado inerte.
+    final tecladoInerte = _bloqueado ||
+        _comprobandoBloqueo ||
+        _verificando ||
+        _cerrandoSesion ||
+        _pinDanado;
     // No se puede salir con el botón Atrás ni el gesto del sistema:
     // solo el PIN correcto cierra esta pantalla.
     return PopScope(

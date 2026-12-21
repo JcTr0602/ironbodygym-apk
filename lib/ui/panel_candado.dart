@@ -1309,7 +1309,22 @@ List<PersonaCandado> personasCandadoFiltradas({
           (telDigitos.length >= 7 && qDigitos.contains(telDigitos))) {
         return true;
       }
-      if (_digitosCandado(id) == qDigitos) return true;
+      final idDigitos = _digitosCandado(id);
+      if (idDigitos == qDigitos) return true;
+      // 20×20 T4 · S13-32: el id también se encuentra por
+      // su principio y sin ceros a la izquierda (antes solo
+      // casaba exacto: un id parcial o con ceros no
+      // encontraba, mientras el teléfono sí buscaba por
+      // trozos). El selector lista CANDIDATAS — con el
+      // teléfono en el detalle (S13-33) — y el bloqueo se
+      // aplica a la fila tocada, nunca a la búsqueda.
+      final idSinCeros = idDigitos.replaceFirst(RegExp(r'^0+'), '');
+      final qSinCeros = qDigitos.replaceFirst(RegExp(r'^0+'), '');
+      if (idSinCeros.isNotEmpty &&
+          qSinCeros.isNotEmpty &&
+          idSinCeros.startsWith(qSinCeros)) {
+        return true;
+      }
     }
     return false;
   }
@@ -1321,21 +1336,26 @@ List<PersonaCandado> personasCandadoFiltradas({
     final nombre = '${c['nombre'] ?? id}';
     final tel = '${c['telefono'] ?? c['movil'] ?? ''}';
     if (!coincide(nombre, tel, id)) continue;
+    // 20×20 T4 · S13-33: el detalle enseña el teléfono —
+    // es el dato que desambigua entre nombres iguales y
+    // confirma que la ficha señalada es la buscada.
+    final telLimpio = tel.trim();
     res.add(PersonaCandado(
       id: id,
       nombre: nombre,
       esInvitado: false,
-      detalle: 'Cliente #$id',
+      detalle: telLimpio.isEmpty ? 'Cliente #$id' : 'Cliente #$id · $telLimpio',
     ));
   }
   for (final inv in invitados) {
     if (inv.id.isEmpty || inv.estado == 'convertido') continue;
     if (!coincide(inv.nombre, inv.telefono, inv.id)) continue;
+    final telInv = inv.telefono.trim();
     res.add(PersonaCandado(
       id: inv.id,
       nombre: inv.nombre,
       esInvitado: true,
-      detalle: 'Invitado',
+      detalle: telInv.isEmpty ? 'Invitado' : 'Invitado · $telInv',
     ));
   }
   return res;
