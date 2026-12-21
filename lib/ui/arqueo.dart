@@ -893,6 +893,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   /// pendiente confirmado USD sea 0: su panel solo se
   /// alcanza en su moneda.
   bool _hayColaUsd = false;
+
+  /// 20×20 T2 · S06-22: la nota de la liquidación es
+  /// ocasional — su campo va plegado tras «Añadir nota»
+  /// en vez de ocupar un campo permanente entre el
+  /// importe y el botón Liquidar.
+  bool _notaAbierta = false;
   final _entregadoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
   // 1.50 (A5c-23, ADJ-150-09): lo tecleado se guarda POR
@@ -1780,10 +1786,23 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                       const SizedBox(height: AppEspacio.sm),
                       // 136-643: la nota con el campo de la
                       // casa, no un TextField crudo.
-                      CampoTexto(
-                        controller: _notaCtrl,
-                        etiqueta: 'Nota (opcional)',
-                      ),
+                      // S06-22: plegada hasta que se pide.
+                      if (_notaAbierta)
+                        CampoTexto(
+                          controller: _notaCtrl,
+                          etiqueta: 'Nota (opcional)',
+                        )
+                      else
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            icon: const Icon(Icons.note_add_rounded,
+                                size: 18),
+                            label: const Text('Añadir nota'),
+                            onPressed: () =>
+                                setState(() => _notaAbierta = true),
+                          ),
+                        ),
                       const SizedBox(height: AppEspacio.md),
                       BotonPrimario(
                         texto: 'Liquidar',
@@ -2337,14 +2356,21 @@ class _DialogoConfirmarLiquidacionState
                 title: const Text(
                     'Abrir expediente por esta diferencia',
                     style: AppTexto.cuerpo),
-                subtitle: const Text(
-                    // F2C-15 (1.48): la condición va en
-                    // positivo: para diferencias que no son
-                    // el arrastre normal.
-                    'Para una diferencia que no es el '
-                    'arrastre normal: queda registrada con '
-                    'causa y resolución.',
-                    style: AppTexto.metadato),
+                // 20×20 T2 · S06-30: la explicación de dos
+                // líneas solo se despliega AL MARCARLO (el
+                // checkbox es la decisión ocasional del
+                // arqueo parcial; su glosa permanente
+                // empujaba el deslizador de confirmar).
+                subtitle: _abrirExp
+                    ? const Text(
+                        // F2C-15 (1.48): la condición va en
+                        // positivo: para diferencias que no son
+                        // el arrastre normal.
+                        'Para una diferencia que no es el '
+                        'arrastre normal: queda registrada con '
+                        'causa y resolución.',
+                        style: AppTexto.metadato)
+                    : null,
               ),
               if (_abrirExp)
                 TextField(
