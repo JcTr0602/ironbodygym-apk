@@ -175,8 +175,13 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
   /// Devuelve true SOLO si quedó guardado (1.50 A9d-21:
   /// el diálogo se cierra tras guardar bien; con fallo
   /// queda abierto y lo editado se puede reintentar).
+  /// 20×20 T3 · m011a-01: [previas] es OBLIGATORIA —
+  /// con el parámetro opcional, un llamador que lo
+  /// omitiera dejaba la mutación sin revertir y el
+  /// finally repintaba como guardada una edición
+  /// fallida (incluido el caso del mapa vacío).
   Future<bool> _guardar(
-      {Map<String, Map<String, String?>>? previas}) async {
+      {required Map<String, Map<String, String?>> previas}) async {
     if (_guardandoSync) return false;
     _guardandoSync = true;
     setState(() => _guardando = true);
@@ -204,7 +209,8 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
       // guardada y el calendario no puede pintarla como
       // tal: se restaura la copia previa de las
       // excepciones (el setState del finally repinta).
-      if (previas != null) _excepciones = previas;
+      // m011a-01: la restauración ya no es condicional.
+      _excepciones = previas;
       // SL-11 (G12-8): nada crudo a pantalla — mensaje amable
       // de la casa y la excepción a la bitácora.
       AppLog.error('turnos_calendario', 'guardar_excepciones_fallo',
