@@ -1756,7 +1756,18 @@ class _AdminScreenState extends State<AdminScreen> {
     final cambios = r.cambios;
     final errores = r.errores;
     if (errores.isNotEmpty) {
-      mostrarSnack(context, 'Revisa: ${errores.join(' · ')}', significado: SignificadoChip.alerta);
+      // 20×20 T3 · S13-13: los errores de datos
+      // bancarios van en un diálogo-lista (uno por
+      // línea, persistente) — antes se unían con «·»
+      // en un snack que caduca y a 360 dp se cortaba.
+      await DialogoApp.confirmar(
+        context,
+        titulo: 'Revisa los datos bancarios',
+        mensaje: errores.map((e) => '• $e').join('\n'),
+        aceptar: 'Entendido',
+        cancelar: '',
+        icono: Icons.account_balance_rounded,
+      );
       return;
     }
     if (cambios.isEmpty) {
