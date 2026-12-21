@@ -948,6 +948,11 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
   // al cambiar la fecha (ver _preguntaVencido).
   bool? _siguioViniendo;
 
+  // 20×20 T2 · S05-53: respondida la pregunta, se pliega
+  // a una línea-resumen con «Cambiar»; esta bandera la
+  // vuelve a desplegar sin perder la respuesta.
+  bool _preguntaExpandida = false;
+
   @override
   void initState() {
     super.initState();
@@ -1149,6 +1154,39 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
         fechaPago: fpIso, base: ph);
     final hastaNo = previewHastaDias(ph, diasSel,
         fechaPago: fpIso);
+    // S05-53: ya respondida y sin pedir cambio, la
+    // pregunta va PLEGADA — una línea con la respuesta y
+    // su vencimiento resultante, no el aviso entero con
+    // las dos opciones y las dos fechas ocupando el paso.
+    if (!_preguntaPendiente && !_preguntaExpandida) {
+      return Padding(
+        padding: const EdgeInsets.only(
+            top: AppEspacio.sm, bottom: AppEspacio.xs),
+        child: Row(
+          children: [
+            Icon(Icons.event_busy_rounded,
+                size: 18,
+                color: AppColores.textoSecundario(context)),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Text(
+                _siguioViniendo == true
+                    ? 'Siguió viniendo · nuevo vencimiento: '
+                        '${fmtFecha(hastaSi)}'
+                    : 'Dejó de venir · nuevo vencimiento: '
+                        '${fmtFecha(hastaNo)}',
+                style: AppTexto.secundario,
+              ),
+            ),
+            TextButton(
+              onPressed: () =>
+                  setState(() => _preguntaExpandida = true),
+              child: const Text('Cambiar'),
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(
           top: AppEspacio.sm, bottom: AppEspacio.xs),
@@ -1170,6 +1208,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
               onSelected: (_) => setState(() {
                 _siguioViniendo = true;
                 basePago = ph;
+                _preguntaExpandida = false;
               }),
             ),
             const SizedBox(width: 8),
@@ -1179,6 +1218,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                 onSelected: (_) => setState(() {
                   _siguioViniendo = false;
                   basePago = null;
+                  _preguntaExpandida = false;
                 }),
               ),
             ],
