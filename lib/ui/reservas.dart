@@ -1848,7 +1848,14 @@ class _MiniFotoReservaState extends State<_MiniFotoReserva> {
         // propio placeholder — no cae en el mismo que
         // «sin foto» (eran indistinguibles).
         if (snap.hasError) return const _ErrorFotoReserva();
-        final f = snap.data;
+        // 20×20 T4 · S09 m120a-01: en espera NO se pinta
+        // el dato anterior — el FutureBuilder conserva el
+        // data del futuro viejo mientras el nuevo resuelve
+        // y una tarjeta RECICLADA enseñaba la foto de la
+        // reserva anterior. Solo el futuro completado
+        // pinta su foto; en espera, el placeholder neutro.
+        final f =
+            snap.connectionState == ConnectionState.done ? snap.data : null;
         if (f != null) {
           // 1.34 Campo 2 (P-1): hueco de 48 dp — decodificar
           // acotado al ancho físico, no la foto entera.

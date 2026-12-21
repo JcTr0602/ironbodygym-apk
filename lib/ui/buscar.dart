@@ -2114,7 +2114,12 @@ class _BuscarScreenState extends State<BuscarScreen>
         consultaResaltar: _q.text.trim().isEmpty
             ? null
             : _q.text.trim(),
-        extractoNota: _enNotas
+        // 20×20 T4 · S02-32: el extracto lleva la MISMA
+        // guarda de protegido que el chip de avisado y la
+        // desambiguación de esta fila — era el único extra
+        // sin ella: buscar en notas enseñaba el texto de
+        // las notas de un protegido a un no-dueño.
+        extractoNota: _enNotas && !protegidoFila
             ? extractoNotaBuscar(
                 '${c['notas'] ?? ''}', _q.text.trim())
             : null,

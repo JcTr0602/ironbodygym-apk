@@ -151,7 +151,13 @@ Future<bool> compartirTarjetaRegaloCumple(
   required String mensaje,
 }) async {
   File? foto = fotoEnPantalla;
-  if (foto == null && fila != null) {
+  // 20×20 T4 · S03-01: la puerta de visibilidad manda
+  // TAMBIÉN sobre fotoEnPantalla — antes, con la foto ya
+  // en pantalla, el compartir ni consultaba la intención:
+  // una foto con eliminación pendiente (o ya eliminada
+  // tras cargarla) se resucitaba en la tarjeta compartida.
+  // La puerta es la misma de la ficha (guarda única).
+  if (foto != null || fila != null) {
     var consultaFallida = false;
     String? intencionBd;
     try {
@@ -160,11 +166,13 @@ Future<bool> compartirTarjetaRegaloCumple(
     } catch (_) {
       consultaFallida = true;
     }
-    if (mostrarFotoFicha(
+    if (!mostrarFotoFicha(
       intencionBd: intencionBd,
       consultaFallida: consultaFallida,
       eliminadaEnSesion: LocalDb.fotoEliminadaEnSesion(clienteId),
     )) {
+      foto = null;
+    } else if (foto == null && fila != null) {
       final local = fila['foto_local'] as String?;
       if (local != null && local.isNotEmpty) {
         final f = File(local);

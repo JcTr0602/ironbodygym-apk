@@ -34,7 +34,13 @@ bool clienteEstaProtegido(Map<String, dynamic> c) {
   if (v is String) {
     final s = v.toLowerCase();
     if (s == '1' || s == 'true') return true;
-    if (s == '0' || s == 'false' || s.isEmpty) return false;
+    // 20×20 T4 · M12 P-01: la cadena VACÍA ya no es una
+    // forma de «no» — es un valor presente no reconocido y
+    // el contrato de arriba manda fallar CERRADO (la
+    // cabecera de esta función lo documenta: solo null y
+    // las formas conocidas de «no» son visibles). Antes
+    // '' se devolvía visible contra su propio documento.
+    if (s == '0' || s == 'false') return false;
     return true;
   }
   return true;

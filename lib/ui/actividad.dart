@@ -2469,7 +2469,8 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// el comprador es el nombre resuelto o el del texto del servidor;
   /// sin ninguno, la fila de comprador no sale (F2F-06).
   List<Widget> _filasVentaSuplemento(
-      Map<String, dynamic> a, String? nombreCli) {
+      Map<String, dynamic> a, String? nombreCli,
+      {bool esProtegido = false}) {
     final det = '${a['detalle'] ?? ''}';
     final filas = <Widget>[];
     void fila(String etiqueta, String valor) {
@@ -2490,8 +2491,14 @@ class _ActividadScreenState extends State<ActividadScreen>
     // comentario de esta función («lo que no trae el detalle,
     // no se inventa»). Y la venta anulada enseña su estado:
     // antes se pelaba el prefijo y el estado desaparecía.
-    final comprador =
-        nombreRealActividad(nombreCli) ?? compradorDetalleActividad(det);
+    // 20×20 T4 · S01-149: de un PROTEGIDO no sale la fila
+    // de comprador — ni el nombre resuelto ni el que el
+    // texto del servidor trae: era el único punto de esta
+    // hoja sin la guarda que sí llevan el título y los
+    // botones (ficha y recibo se niegan con esProtegido).
+    final comprador = esProtegido
+        ? null
+        : nombreRealActividad(nombreCli) ?? compradorDetalleActividad(det);
     if (comprador != null) fila('Comprador', comprador);
     if (det.contains('Venta anulada')) fila('Estado', 'Anulada');
     final mStock = RegExp(r'stock (\d+)').firstMatch(det);
@@ -2702,7 +2709,8 @@ class _ActividadScreenState extends State<ActividadScreen>
                   ],
                   // Mejora Actividad 2: filas de la venta de suplemento.
                   if (accion.contains('venta_suplemento'))
-                    ..._filasVentaSuplemento(a, nombreCli),
+                    ..._filasVentaSuplemento(a, nombreCli,
+                        esProtegido: esProtegido),
                   if (montoTxt.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Text(montoTxtDet,
