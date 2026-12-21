@@ -228,6 +228,11 @@ Future<ResultadoBarridoAutoCierre> verificarCierresAutomaticos() async {
         // (auditoría 1.21 A-06): un fallo permanente aquí era
         // invisible en campo y el turno quedaba abierto sin
         // que nadie supiera por qué.
+        // 20×20 T5 · M09 A-01: la excepción también suma a
+        // fallidos — antes el catch solo logueaba y el
+        // barrido podía devolver 'sin_pendientes' como si
+        // no hubiera nada que cerrar, mintiendo el parte.
+        fallidos.add(turnoId);
         AppLog.error('cierre_automatico', 'cierre_fallo',
             d: 'turno=$turnoId error=$e');
       }

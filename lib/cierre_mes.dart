@@ -95,8 +95,12 @@ class PasoCierreMes {
   });
 
   EstadoPasoCierre get estadoPaso {
-    if (verificado) return EstadoPasoCierre.verificado;
+    // 20×20 T5 · M09 C-02: «no verificable» manda sobre
+    // «verificado» — un paso contradictorio (verificado y
+    // no comprobable a la vez) NO se pinta verde; antes la
+    // precedencia era al revés y el verde tapaba el aviso.
     if (noVerificable) return EstadoPasoCierre.noVerificable;
+    if (verificado) return EstadoPasoCierre.verificado;
     if (esManual) return EstadoPasoCierre.pendiente;
     return EstadoPasoCierre.bloqueado;
   }
@@ -120,7 +124,11 @@ class EstadoCierreMes {
     this.constanciaInvalida = false,
   });
 
-  bool get listo => pasos.every((p) => p.verificado);
+  // 20×20 T5 · M09 C-01: la lista vacía NO es «listo» —
+  // every() sobre [] daba true y un cierre sin pasos se
+  // firmaba solo (hoy la evaluación construye siempre 6
+  // pasos; esto es endurecimiento del contrato).
+  bool get listo => pasos.isNotEmpty && pasos.every((p) => p.verificado);
   int get verificados => pasos.where((p) => p.verificado).length;
 
   /// DIN2-3-12 (1.49): el mes se cerró (hay constancia)
@@ -230,9 +238,41 @@ Map<String, dynamic> _manualesDe(Map<String, dynamic> progreso) {
   return <String, dynamic>{};
 }
 
+/// 20×20 T5 · M09 C-04: huella de los datos de dinero del
+/// mes (pagos y pagos diarios con fecha del mes: conteo,
+/// suma de secuencias de sync y de ids). Un pago tardío
+/// con fecha del mes — o una edición/anulación de uno —
+/// mueve la huella y la confirmación manual de la nómina
+/// deja de valer: hay que revisar y confirmar de nuevo.
+Future<String> huellaDatosNominaMes(String pref) async {
+  final d = await LocalDb.instance.db;
+  final partes = <String>[];
+  for (final tabla in const ['pagos', 'pagos_diarios']) {
+    final r = await d.rawQuery(
+        'SELECT COUNT(*) AS c, COALESCE(SUM(sync_seq), 0) AS s, '
+        'COALESCE(SUM(id), 0) AS i FROM $tabla '
+        'WHERE fecha LIKE ?',
+        ['$pref%']);
+    partes.add('$tabla:${r.first['c']}/${r.first['s']}/${r.first['i']}');
+  }
+  return partes.join('|');
+}
+
 /// Confirmación manual de un paso (nomina / respaldo).
 Future<void> confirmarPasoCierreMes(String pref, String pasoId) =>
     _enSerieProgreso(() async {
+      // M09 C-04: la confirmación de la NÓMINA guarda la
+      // huella de los datos del mes al confirmar; la
+      // evaluación la revalida (un pago tardío la invalida).
+      String? huella;
+      if (pasoId == 'nomina') {
+        try {
+          huella = await huellaDatosNominaMes(pref);
+        } catch (e) {
+          AppLog.error('cierre_mes', 'huella_confirmar_fallo',
+              d: '$e');
+        }
+      }
       // 1.50 A5a-35: lectura-modificación-escritura dentro
       // de una transacción SQLite (la serie en memoria de
       // DIN2-3-23 no protege frente a otros escritores).
@@ -241,6 +281,24 @@ Future<void> confirmarPasoCierreMes(String pref, String pasoId) =>
         final p = await _progreso(pref, txn: txn);
         final manuales = _manualesDe(p);
         manuales[pasoId] = isoHabana(ahoraHabana());
+        if (huella != null) manuales['nomina_huella'] = huella;
+        p['manuales'] = manuales;
+        await _guardarProgreso(pref, p, executor: txn);
+      });
+    });
+
+/// 20×20 T5 · M09 C-03: DESHACER la confirmación manual
+/// de un paso — un toque erróneo ya no queda verde hasta
+/// el cierre: la confirmación (y su huella) se retira y el
+/// paso vuelve a pendiente.
+Future<void> desconfirmarPasoCierreMes(String pref, String pasoId) =>
+    _enSerieProgreso(() async {
+      final db = await LocalDb.instance.db;
+      await db.transaction((txn) async {
+        final p = await _progreso(pref, txn: txn);
+        final manuales = _manualesDe(p);
+        manuales.remove(pasoId);
+        if (pasoId == 'nomina') manuales.remove('nomina_huella');
         p['manuales'] = manuales;
         await _guardarProgreso(pref, p, executor: txn);
       });
@@ -262,6 +320,24 @@ Future<bool> marcarMesCerrado(String pref) =>
         p['cerradoEn'] = isoHabana(ahoraHabana());
         await _guardarProgreso(pref, p, executor: txn);
       });
+      // 20×20 T5 · M09 C-05: REVALIDACIÓN tras escribir —
+      // la evaluación de arriba corre fuera de la
+      // transacción y una op externa (un pago del mes) pudo
+      // invalidar un paso entre evaluar y escribir: si la
+      // re-evaluación ya no da listo, la constancia se
+      // RETIRA y el cierre se rechaza (false), nunca queda
+      // una constancia falsa firmada.
+      final revalidado = await evaluarCierreMes(pref);
+      if (!revalidado.listo) {
+        await db.transaction((txn) async {
+          final p = await _progreso(pref, txn: txn);
+          p.remove('cerradoEn');
+          await _guardarProgreso(pref, p, executor: txn);
+        });
+        AppLog.error('cierre_mes', 'cierre_revalidacion_fallo',
+            d: '$pref: un paso dejó de verificar tras escribir');
+        return false;
+      }
       return true;
     });
 
@@ -276,6 +352,25 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
   bool manualOk(String id) {
     final v = manuales[id];
     return v is String && DateTime.tryParse(v) != null;
+  }
+
+  // 20×20 T5 · M09 C-04: la confirmación de la nómina se
+  // REVALIDA contra la huella guardada al confirmar: si
+  // los datos del mes se movieron desde entonces (un pago
+  // tardío con fecha del mes, una edición), la
+  // confirmación ya no vale y el paso vuelve a pendiente
+  // (sin sello a la vista). Las confirmaciones anteriores
+  // a esta huella (sin 'nomina_huella' guardada) se
+  // respetan: no hay base contra la que revalidarlas.
+  var nominaOk = manualOk('nomina');
+  if (nominaOk && manuales['nomina_huella'] is String) {
+    try {
+      nominaOk =
+          await huellaDatosNominaMes(pref) == manuales['nomina_huella'];
+    } catch (e) {
+      AppLog.error('cierre_mes', 'huella_nomina_fallo', d: '$e');
+      nominaOk = false;
+    }
   }
 
   // --- Paso 0: sincronización (cola local + teléfonos W5) ---
@@ -398,9 +493,12 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
         '(clientes que pagaron el mes × tarifa, más '
         'comisiones, menos adelantos) y confirma aquí que '
         'cuadra.',
-    verificado: manualOk('nomina'),
+    verificado: nominaOk,
     esManual: true,
-    confirmadoEn: confirmadoDe('nomina'),
+    // C-04: con la confirmación invalidada por la huella,
+    // el sello tampoco se enseña (volver a confirmar pone
+    // sello y huella nuevos).
+    confirmadoEn: nominaOk ? confirmadoDe('nomina') : null,
     destinoId: 'nomina',
   );
 
@@ -429,8 +527,15 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
       verificado: personas.isNotEmpty && faltanLiquidar.isEmpty,
       esManual: false,
       bloqueos: [
+        // 20×20 T5 · M09 D-03: sin personas, el paso no es
+        // un bloqueo mudo: queda NO VERIFICABLE con su
+        // motivo nombrado (como el paso de sync sin
+        // teléfonos, DIN2-3-11).
+        if (personas.isEmpty)
+          'Sin datos de entrenadores para este mes: no se puede comprobar',
         for (final n in faltanLiquidar) 'Falta liquidar a $n',
       ],
+      noVerificable: personas.isEmpty,
       // corr139-dinero nº67 (G5-03): el paso lleva a Nómina,
       // donde SÍ se liquida — 'liquidaciones' resolvía a un
       // historial de solo lectura (puerta muerta del cierre).
@@ -463,6 +568,17 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
     var arqueoPendiente = <String>[];
     var entregaPendiente = <String>[];
     var sinTelegram = <String>[];
+    // 20×20 T5 · M09 D-02: el importe por entrenador y
+    // moneda viaja con el nombre — el paso dice QUIÉN debe,
+    // CUÁNTO y en QUÉ moneda (antes el bucle calculaba
+    // arq.cup/usd y los pendientes y los descartaba).
+    var arqueoImportes = <String, String>{};
+    var entregaImportes = <String, String>{};
+    var sobreEntregaImportes = <String, String>{};
+    String importeTxt(double cup, double usd) => [
+          if (cup > 0.01) '${fmtMonto(cup)} CUP',
+          if (usd > 0.01) '${fmtMonto(usd)} USD',
+        ].join(' + ');
     // DIN2-3-10 (1.49): sobre-entregas — el saldo CRUDO
     // del arqueo en negativo (el canónico lo esconde con
     // su suelo 0): entregó MÁS de lo cobrado y ese exceso
@@ -491,6 +607,8 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
       final arq = await arqF;
       if (arq.cup > 0.01 || arq.usd > 0.01) {
         arqueoPendiente.add(e.value.nombre);
+        arqueoImportes[e.value.nombre] =
+            importeTxt(arq.cup, arq.usd);
       }
       // DIN2-3-10: la pata negativa se lee del saldo
       // CRUDO y bloquea el paso de arqueo con su nombre.
@@ -498,11 +616,16 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
           await saldoArqueoCrudo(tid, cubiertosPre: cubiertos);
       if (crudo.cup < -0.01 || crudo.usd < -0.01) {
         sobreEntrega.add(e.value.nombre);
+        sobreEntregaImportes[e.value.nombre] = importeTxt(
+            crudo.cup < -0.01 ? -crudo.cup : 0,
+            crudo.usd < -0.01 ? -crudo.usd : 0);
       }
       final ent = await entF;
       final entUsd = await entUsdF;
       if (ent > 0.01 || entUsd > 0.01) {
         entregaPendiente.add(e.value.nombre);
+        entregaImportes[e.value.nombre] =
+            importeTxt(ent, entUsd);
       }
     }
     // 1.49 (A5a-13): los pasos de arqueo y de entrega se
@@ -524,6 +647,14 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
       // sobre-entrega solo bloquea el arqueo, no la entrega).
       List<String> bloqueosExtra = const [],
       bool verificadoExtra = true,
+      // 20×20 T5 · M09 D-02: importe por nombre para los
+      // bloqueos (cuánto y en qué moneda).
+      Map<String, String> importes = const {},
+      // 20×20 T5 · M09 D-01: detalle cuando lo ÚNICO que
+      // bloquea es la condición extra (sobre-entrega): sin
+      // él, el detalle decía «todo pasó por liquidación»
+      // con el paso bloqueado.
+      String? detalleBloqueoExtra,
     }) {
       return PasoCierreMes(
         id: id,
@@ -532,21 +663,32 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
             ? 'Sin datos de entrenadores para este mes.'
             : sinTelegram.isNotEmpty
                 ? detalleSinVerificar
-                : pendientes.isEmpty
-                    ? detalleOk
-                    : detallePendientes,
+                : pendientes.isNotEmpty
+                    ? detallePendientes
+                    : (!verificadoExtra && detalleBloqueoExtra != null)
+                        ? detalleBloqueoExtra
+                        : detalleOk,
         verificado: personas.isNotEmpty &&
             pendientes.isEmpty &&
             verificadoExtra &&
             sinTelegram.isEmpty,
         esManual: false,
         bloqueos: [
+          // M09 D-03: sin personas, motivo nombrado también
+          // en los pasos de la factoría.
+          if (personas.isEmpty)
+            'Sin datos de entrenadores para este mes: no se puede comprobar',
           for (final n in sinTelegram)
             '$n: sin identificador de Telegram (no verificable)',
-          for (final n in pendientes) '$n: $sufijoBloqueoPendiente',
+          for (final n in pendientes)
+            importes[n] != null
+                ? '$n: $sufijoBloqueoPendiente (${importes[n]})'
+                : '$n: $sufijoBloqueoPendiente',
           ...bloqueosExtra,
         ],
-        noVerificable: sinTelegram.isNotEmpty,
+        // M09 D-03: sin datos de entrenadores, el paso es
+        // NO VERIFICABLE (con motivo), no un bloqueo mudo.
+        noVerificable: sinTelegram.isNotEmpty || personas.isEmpty,
         destinoId: id,
       );
     }
@@ -565,11 +707,22 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
           'arqueo con cada uno.',
       sufijoBloqueoPendiente:
           'efectivo sin pasar por liquidación de caja',
+      importes: arqueoImportes,
+      // M09 D-01: con SOLO sobre-entrega, el detalle nombra
+      // la sobre-entrega (no el «todo pasó» de detalleOk).
+      detalleBloqueoExtra: 'Hay sobre-entrega sin explicar '
+          'de: ${resumenNombres(sobreEntrega)}. Entregaron '
+          'más efectivo del cobrado: revísala antes de '
+          'cerrar.',
       // DIN2-3-10: la sobre-entrega bloquea SOLO este paso.
       bloqueosExtra: [
         for (final n in sobreEntrega)
-          '$n: entregó MÁS de lo cobrado (sobre-entrega '
-              'sin explicar): revísala antes de cerrar',
+          sobreEntregaImportes[n] != null
+              ? '$n: entregó MÁS de lo cobrado '
+                  '(${sobreEntregaImportes[n]}) (sobre-entrega '
+                  'sin explicar): revísala antes de cerrar'
+              : '$n: entregó MÁS de lo cobrado (sobre-entrega '
+                  'sin explicar): revísala antes de cerrar',
       ],
       verificadoExtra: sobreEntrega.isEmpty,
     );
@@ -586,6 +739,7 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
           '${resumenNombres(entregaPendiente)}. Confirma '
           'la entrega con cada uno.',
       sufijoBloqueoPendiente: 'aún debe entregar efectivo',
+      importes: entregaImportes,
     );
     } catch (e) {
       AppLog.error('cierre_mes', 'paso_arqueo_fallo', d: '$e');

@@ -219,6 +219,39 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
     }
   }
 
+  /// 20×20 T5 · M09 C-03: deshacer la confirmación manual
+  /// de un paso — la gemela de _confirmarManual con su
+  /// misma guarda y su misma red de error.
+  Future<void> _desconfirmarManual(PasoCierreMes paso) async {
+    if (_operando) return;
+    _operando = true;
+    try {
+      await desconfirmarPasoCierreMes(_pref, paso.id);
+      if (!mounted) return;
+      mostrarSnack(context,
+          'Confirmación retirada: «${paso.titulo}» vuelve a '
+          'estar pendiente.',
+          significado: SignificadoChip.alerta);
+      _cargar();
+    } catch (e) {
+      AppLog.error('ui', 'cierre_desconfirmar_paso_fallo',
+          d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo retirar la confirmación: '
+            '${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+        _cargar();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _operando = false);
+      } else {
+        _operando = false;
+      }
+    }
+  }
+
   Future<void> _cerrarMes() async {
     // 1.44 (GES-04): el cierre usa la MISMA guarda
     // `_operando` que los pasos manuales — antes corría al
@@ -555,6 +588,19 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                     child: Text(paso.id == 'nomina'
                         ? 'Ya revisé la nómina'
                         : 'Ya exporté el respaldo'),
+                  ),
+                // 20×20 T5 · M09 C-03: la confirmación manual
+                // tiene DESHACER — un toque erróneo ya no
+                // queda verde hasta el cierre (con el mes
+                // cerrado no se toca la constancia, como al
+                // confirmar).
+                if (paso.esManual &&
+                    paso.verificado &&
+                    _estado?.cerradoEn == null)
+                  TextButton.icon(
+                    onPressed: () => _desconfirmarManual(paso),
+                    icon: const Icon(Icons.undo_rounded, size: 18),
+                    label: const Text('Deshacer confirmación'),
                   ),
               ],
             ),
