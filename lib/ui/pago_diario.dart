@@ -592,25 +592,39 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     final totalD = (d['total'] as num?)?.toDouble() ?? 0;
     final unitarioD =
         (cantD > 0 && totalD > 0) ? totalD / cantD : _precio;
-    final res = await showDialog<
-        ({String accion, String cant, String nota})>(
-      context: context,
-      builder: (ctx) => _DialogoEditarDiario(
-        cantidadIni: '${d['cantidad'] ?? 1}',
-        notaIni: '${d['nota'] ?? ''}',
-        precioUnitario: unitarioD,
-        turno: '${d['turno'] ?? ''}',
-      ),
-    );
-    if (res == null || !mounted) return;
+    // 20×20 T3 · S05-28: si la confirmación de eliminar se
+    // cancela, el editor REABRE con lo tecleado — antes el
+    // diálogo ya había cerrado y la cantidad/nota escritas
+    // se perdían por un «no» a otra pregunta.
+    var cantIni = '${d['cantidad'] ?? 1}';
+    var notaIni = '${d['nota'] ?? ''}';
+    late ({String accion, String cant, String nota}) res;
+    while (true) {
+      final r = await showDialog<
+          ({String accion, String cant, String nota})>(
+        context: context,
+        builder: (ctx) => _DialogoEditarDiario(
+          cantidadIni: cantIni,
+          notaIni: notaIni,
+          precioUnitario: unitarioD,
+          turno: '${d['turno'] ?? ''}',
+        ),
+      );
+      if (r == null || !mounted) return;
+      res = r;
+      if (res.accion != 'eliminar') break;
+      final okConf = await _confirmarEliminarDiario(
+          'Se eliminará este registro de pago diario.');
+      if (!mounted) return;
+      if (okConf) break;
+      cantIni = res.cant;
+      notaIni = res.nota;
+    }
     final accion = res.accion;
     final cantTexto = res.cant;
     final notaTexto = res.nota;
 
     if (accion == 'eliminar') {
-      final ok = await _confirmarEliminarDiario(
-          'Se eliminará este registro de pago diario.');
-      if (!ok) return;
       // v1.3.1: borrado optimista local.
       // Autoauditoría 1.22 #2 (D2-05): borrado del espejo + op
       // en UNA transacción (antes dos awaits sueltos: un cierre
