@@ -189,6 +189,12 @@ class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
       final accesoVerificado =
           !widget.puedeGestionarAcceso || _tieneAccesoApp != null;
       if (!accesoVerificado) return const SizedBox.shrink();
+      // 20×20 T3 · S03-155: la foto también debe estar
+      // VERIFICADA — con tieneFoto aún null (sin
+      // verificar), la línea afirmaba «ficha al día»
+      // sobre un dato que nadie había comprobado. Sin
+      // verificar, silencio, como con el acceso.
+      if (widget.tieneFoto == null) return const SizedBox.shrink();
       return Padding(
         padding: const EdgeInsets.only(bottom: AppEspacio.md),
         child: Text('Sin pendientes: ficha al día',
