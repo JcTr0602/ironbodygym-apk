@@ -2933,6 +2933,9 @@ class _BuscarScreenState extends State<BuscarScreen>
     }
     var i = 0;
     var avisados = 0;
+    // 20×20 T3 · S02-49: el paso solo se puede cerrar
+    // como avisado tras ABRIR WhatsApp en este paso.
+    var abrioWaPaso = false;
     while (mounted && i < conTel.length) {
       final c = conTel[i];
       final d = diasRestantes(textoSeguroBuscar(c['pagado_hasta']));
@@ -2996,13 +2999,27 @@ class _BuscarScreenState extends State<BuscarScreen>
               // acción que cierra el paso — botón lleno
               // principal, no secundario bajo «Abrir
               // WhatsApp» (014-06).
+              // S02-49: sin haber abierto WhatsApp en este
+              // paso, el botón nace APAGADO y la hoja dice
+              // por qué: el aviso solo se registra tras el
+              // envío.
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: () => Navigator.pop(ctx, 'avise'),
+                  onPressed: abrioWaPaso
+                      ? () => Navigator.pop(ctx, 'avise')
+                      : null,
                   child: const Text('Ya avisé · Siguiente'),
                 ),
               ),
+              if (!abrioWaPaso) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Abre WhatsApp primero: «Ya avisé» se '
+                  'activa al volver, con el envío hecho.',
+                  style: AppTexto.metadato,
+                ),
+              ],
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
@@ -3022,27 +3039,51 @@ class _BuscarScreenState extends State<BuscarScreen>
         ),
       );
       if (r == 'abrir') {
+        abrioWaPaso = true;
         await _abrirWhatsapp(c);
         // Sin avanzar: al volver de WhatsApp el mismo paso se
         // muestra otra vez para confirmar con «Ya avisé».
         continue;
       }
       if (r == 'avise') {
+        // 20×20 T3 · S02-53: primero se PERSISTE y solo
+        // tras persistir se cuenta — antes avisados++
+        // iba delante y, con id nulo, el paso avanzaba y
+        // contaba sin dejar rastro.
+        final cidOk = idSeguroBuscar(c['id']);
+        var registrado = false;
+        if (cidOk != null) {
+          try {
+            await LocalDb.instance.marcarAvisoWaContactado(
+                cidOk, _tipoAvisoPorDias(d), hoy);
+            registrado = true;
+          } catch (e) {
+            AppLog.error('buscar', 'aviso_wa_registro_fallo',
+                d: '$e');
+          }
+        }
+        if (!registrado) {
+          if (mounted) {
+            mostrarSnack(
+                context,
+                'No se pudo registrar el aviso de '
+                '${c['nombre'] ?? 'este cliente'}: no quedó '
+                'marcado. Reinténtalo o salta el paso.',
+                significado: SignificadoChip.error);
+          }
+          continue; // mismo paso: ni cuenta ni avanza
+        }
         avisados++;
         // 1.25 T116 (F1-55): el «Ya avisé» deja RASTRO en
         // el registro del día — si el flujo se interrumpe,
         // al reabrirlo esos clientes se saltan y su fila
         // enseña «Avisado hoy».
-        final cidOk = idSeguroBuscar(c['id']);
-        if (cidOk != null) {
-          await LocalDb.instance.marcarAvisoWaContactado(
-              cidOk, _tipoAvisoPorDias(d), hoy);
-          if (mounted) {
-            setState(() => _avisadosHoyIds.add(cidOk));
-          }
+        if (mounted) {
+          setState(() => _avisadosHoyIds.add(cidOk!));
         }
       }
       if (r == 'avise' || r == 'saltar') {
+        abrioWaPaso = false;
         i++;
         continue;
       }

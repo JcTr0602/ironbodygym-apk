@@ -577,10 +577,25 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
 
   // ---------------- tanda ----------------
 
+  /// 20×20 T3 · S16-27: la selección EFECTIVA de
+  /// plantilla — si la elegida ya no existe (se borró
+  /// en Plantillas), la selección es «texto libre» para
+  /// TODOS (selector, rama y texto), no solo para el
+  /// valor que enseña el selector: antes la rama seguía
+  /// con la plantilla fantasma y enseñaba el contenedor
+  /// no editable de un texto que no era el libre.
+  String get _plantillaEfectiva =>
+      (_plantillaSel.isNotEmpty &&
+              _plantillas.any((p) => p['nombre'] == _plantillaSel))
+          ? _plantillaSel
+          : '';
+
   String get _textoElegido {
-    if (_plantillaSel.isEmpty) return _textoLibre;
+    if (_plantillaEfectiva.isEmpty) return _textoLibre;
     for (final p in _plantillas) {
-      if (p['nombre'] == _plantillaSel) return '${p['texto'] ?? ''}';
+      if (p['nombre'] == _plantillaEfectiva) {
+        return '${p['texto'] ?? ''}';
+      }
     }
     return _textoLibre;
   }
@@ -1219,7 +1234,7 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
           ),
           const SizedBox(height: 8),
         ],
-        if (_plantillaSel.isEmpty)
+        if (_plantillaEfectiva.isEmpty)
           TextField(
             controller: _libreCtrl,
             maxLines: 5,
@@ -1278,6 +1293,17 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
             ],
           ),
         ),
+        // 20×20 T3 · S16-28: el error de validación de los
+        // pasos 0/1 se pinta JUNTO a la barra (donde nace),
+        // no recién en Revisión.
+        if (_errorAudiencia != null && _pasoAsistente < 2)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                AppEspacio.sm, AppEspacio.lg, 0),
+            child: Text(_errorAudiencia!,
+                style:
+                    TextStyle(color: AppColores.errorTexto(context))),
+          ),
         // F3B-42: barra inferior fija en los tres pasos
         // (atrás / continuar-enviar), sin perder el borrador.
         _barraPasosCampana(),
@@ -1357,6 +1383,43 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
     );
   }
 
+  /// 20×20 T3 · S16-28: salir de cada paso exige su
+  /// validación — la audiencia se comprueba al salir del
+  /// paso 1 (la verificación de accesos que antes solo
+  /// corría al iniciar la tanda, con el error enterrado
+  /// en Revisión) y el texto no vacío al salir del paso
+  /// 2. El error se queda en el paso que lo produce.
+  Future<void> _continuarAsistente() async {
+    if (_pasoAsistente == 0) {
+      if (_audiencia != 'sin_acceso' &&
+          !await _asegurarAccesosVerificados()) {
+        if (!mounted) return;
+        setState(() => _errorAudiencia =
+            'La lista de accesos no se pudo verificar. Revisa '
+            'la conexión y reinténtalo: la campaña no se '
+            'envía sin comprobarla.');
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _errorAudiencia = null;
+        _pasoAsistente = 1;
+      });
+      return;
+    }
+    if (_pasoAsistente == 1) {
+      if (_textoElegido.trim().isEmpty) {
+        setState(() => _errorAudiencia =
+            'Escribe el mensaje antes de continuar.');
+        return;
+      }
+      setState(() {
+        _errorAudiencia = null;
+        _pasoAsistente = 2;
+      });
+    }
+  }
+
   /// F3B-42: barra inferior fija atrás / continuar; en el
   /// último paso, el botón es «Iniciar tanda» (la acción de
   /// siempre, con su estado ocupado visible — F2F-14).
@@ -1383,8 +1446,9 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
                       icon: const Icon(Icons.arrow_forward_rounded,
                           size: 18),
                       label: const Text('Continuar'),
-                      onPressed: () =>
-                          setState(() => _pasoAsistente++),
+                      // S16-28: Continuar VALIDA el paso
+                      // (ver _continuarAsistente).
+                      onPressed: _continuarAsistente,
                     )
                   : FilledButton.icon(
                       // F2F-14 (107-21): ocupado se VE.

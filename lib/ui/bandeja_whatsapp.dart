@@ -237,59 +237,82 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     _preguntarConfirmacion();
   }
 
-  void _preguntarConfirmacion() {
+  Future<void> _preguntarConfirmacion() async {
     final a = _confirmarAlVolver;
     if (a == null || !mounted) return;
     _confirmarAlVolver = null;
     // A10-29·i (SOL): lo persistido NO se limpia al MOSTRAR
     // la pregunta — la promesa P-GES-62 es que si el proceso
     // muere con la pregunta en pantalla, se repone desde
-    // prefs al reabrir. La limpieza va tras la RESPUESTA
-    // (en alAccion): sin respuesta, la pregunta sobrevive.
+    // prefs al reabrir. La limpieza va tras la RESPUESTA:
+    // sin respuesta, la pregunta sobrevive.
     final enLote = _confirmarEnLote;
-    // Pasada 2 de Argón (1.20): si el SnackBar de confirmación
-    // de un aviso anterior seguía en pantalla, su botón podía
-    // marcar ese aviso viejo (o disparar el lote) a destiempo.
-    // B6 (1.23): los tres avisos del flujo van por el helper
-    // único (mostrarSnack ya limpia también la cola al entrar).
-    // La pregunta conserva 30 s explícitos (P-GES-62: la
-    // barra no caduca a los pocos segundos — hay que
-    // leerla y decidir, no es un aviso de paso; y si el
-    // proceso muere, la pregunta se repone desde prefs).
-    mostrarSnack(
-      context,
-      '¿Enviaste el mensaje a ${a['nombre'] ?? 'este cliente'}?',
-      duracion: const Duration(seconds: 30),
-      accion: 'Sí, enviado',
-      alAccion: () async {
-        // A10-29·i: respondida la pregunta, ya sí se
-        // limpia lo persistido (la respuesta manda).
-        unawaited(_limpiarConfirmacionPendiente());
-        await _setAtendido(a, true);
-        if (!mounted) return;
-        if (enLote) {
-          final quedan = _pendientesLote();
-          mostrarSnack(
-            context,
-            quedan > 0
-                ? 'Contactado. Quedan $quedan en el lote.'
-                : 'Lote completo.',
-            // Panel 13: al cerrar el lote, el snack lleva
-            // al resultado por partes (qué se hizo, qué
-            // no se pudo y qué falta).
-            accion: quedan > 0 ? 'Siguiente' : 'Ver resumen',
-            alAccion: quedan > 0 ? _enviarLote : _mostrarResumenLote,
-          );
-        } else {
-          mostrarSnack(
-            context,
-            'Marcado como contactado.',
-            accion: 'Deshacer',
-            alAccion: () => _setAtendido(a, false),
-          );
-        }
-      },
+    // 20×20 T3 · S16-07: la pregunta gana la salida
+    // NEGATIVA — el mismo diálogo de dos botones de la
+    // tarjeta (_confirmarEnvioTarjeta): «No lo envié»
+    // limpia lo persistido SIN marcar al cliente como
+    // contactado. Antes solo existía «Sí, enviado» en un
+    // snack y la pregunta resucitaba sin salida. Cerrar
+    // el diálogo sin responder (null) NO cuenta como
+    // respuesta: la pregunta se repone al reabrir.
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Se envió el aviso?'),
+        content: Text('¿Enviaste el mensaje a '
+            '${a['nombre'] ?? 'este cliente'} por WhatsApp?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('No lo envié')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Sí, enviado')),
+        ],
+      ),
     );
+    if (r == null) {
+      // Sin respuesta: la pregunta vuelve a quedar
+      // pendiente (se repondrá desde prefs al reabrir).
+      _confirmarAlVolver = a;
+      _confirmarEnLote = enLote;
+      return;
+    }
+    // Respondida: ya sí se limpia lo persistido.
+    unawaited(_limpiarConfirmacionPendiente());
+    if (!r) {
+      if (mounted) {
+        mostrarSnack(
+          context,
+          'Sin marcar: el aviso sigue pendiente.',
+          significado: SignificadoChip.alerta,
+        );
+      }
+      return;
+    }
+    await _setAtendido(a, true);
+    if (!mounted) return;
+    if (enLote) {
+      final quedan = _pendientesLote();
+      mostrarSnack(
+        context,
+        quedan > 0
+            ? 'Contactado. Quedan $quedan en el lote.'
+            : 'Lote completo.',
+        // Panel 13: al cerrar el lote, el snack lleva
+        // al resultado por partes (qué se hizo, qué
+        // no se pudo y qué falta).
+        accion: quedan > 0 ? 'Siguiente' : 'Ver resumen',
+        alAccion: quedan > 0 ? _enviarLote : _mostrarResumenLote,
+      );
+    } else {
+      mostrarSnack(
+        context,
+        'Marcado como contactado.',
+        accion: 'Deshacer',
+        alAccion: () => _setAtendido(a, false),
+      );
+    }
   }
 
   /// Clave de "Atendido" en SQLite: tipo + cliente_id (la fecha va
@@ -678,7 +701,12 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       }
       return;
     }
-    await _abrirWhatsapp(siguiente, enLote: true);
+    // 20×20 T3 · S16-08: en el LOTE cada cliente se abre
+    // DIRECTO con la plantilla, sin pasar por el editor
+    // de mensaje (el editor queda solo en el envío
+    // individual): el lote pasa de 3–4 toques por aviso
+    // al viaje a WhatsApp y la confirmación.
+    await _abrirWhatsapp(siguiente, enLote: true, directo: true);
   }
 
   /// F3B-03 (1.48): la pasada guiada — un cliente por
@@ -703,7 +731,12 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           avisos: pendientes,
           alAbrirWhatsApp: _abrirWhatsAppGuiado,
           alYaAvise: (a) => _setAtendido(a, true),
-          alCobrar: _irAFicha,
+          alCobrar: _irAFichaGuiada,
+          // S16-22: al volver de la ficha, la pasada
+          // comprueba contra la población recién cargada
+          // si el aviso sigue pendiente.
+          alVolverDeCobrar: (a) async =>
+              _pendientesDeLote().any((p) => _clave(p) == _clave(a)),
         ),
       ),
     );
@@ -1036,6 +1069,20 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                 _abrirWhatsapp(a);
               },
             ),
+          // 20×20 T3 · S16-18: la plantilla directa vive
+          // como ACCIÓN ROTULADA aquí, en la hoja — el
+          // toque largo silencioso de la fila desaparece:
+          // ningún envío se salta la revisión sin que el
+          // gesto lo diga.
+          if (tel.isNotEmpty)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.send_rounded, size: 18),
+              label: const Text('Enviar plantilla sin editar'),
+              onPressed: () {
+                Navigator.pop(context);
+                _abrirWhatsapp(a, directo: true);
+              },
+            ),
           OutlinedButton(
             onPressed: () {
               Navigator.pop(context);
@@ -1066,6 +1113,17 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
         .push(RutaIron(
             builder: (_) => FichaScreen(clienteId: cid)))
         .then((_) => _cargar());
+  }
+
+  /// S16-22: la ficha desde la pasada guiada, ESPERADA:
+  /// al volver, la bandeja ya recargó y la pasada puede
+  /// comprobar si el aviso sigue pendiente.
+  Future<void> _irAFichaGuiada(Map<String, dynamic> a) async {
+    final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
+    if (cid <= 0) return;
+    await Navigator.of(context).push(RutaIron(
+        builder: (_) => FichaScreen(clienteId: cid)));
+    await _cargar();
   }
 
   @override
@@ -1746,10 +1804,11 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
               InkWell(
                 borderRadius: BorderRadius.circular(AppRadio.xl),
                 onTap: tieneTelefono ? () => _abrirWhatsapp(a) : null,
-                // Panel 18: toque largo = plantilla directa.
-                onLongPress: tieneTelefono
-                    ? () => _abrirWhatsapp(a, directo: true)
-                    : null,
+                // S16-18: el toque largo silencioso que
+                // enviaba la plantilla sin revisar se
+                // retiró — esa vía es ahora la acción
+                // rotulada «Enviar plantilla sin editar»
+                // de la hoja del aviso.
                 child: Container(
                   width: 48,
                   height: 48,
@@ -1871,7 +1930,14 @@ class PasadaGuiadaScreen extends StatefulWidget {
 
   /// Acción discreta de cobro: abre el cobro completo del
   /// cliente (su ficha). Null = la acción no se pinta.
-  final void Function(Map<String, dynamic>)? alCobrar;
+  final FutureOr<void> Function(Map<String, dynamic>)? alCobrar;
+
+  /// 20×20 T3 · S16-22: tras volver de cobrar, ¿el aviso
+  /// sigue pendiente? Si ya no (el cliente quedó
+  /// cobrado), la pasada lo retira antes de permitir
+  /// marcarlo «Ya avisé». Null = sin comprobación.
+  final Future<bool> Function(Map<String, dynamic>)?
+      alVolverDeCobrar;
 
   const PasadaGuiadaScreen({
     super.key,
@@ -1879,6 +1945,7 @@ class PasadaGuiadaScreen extends StatefulWidget {
     required this.alAbrirWhatsApp,
     required this.alYaAvise,
     this.alCobrar,
+    this.alVolverDeCobrar,
   });
 
   @override
@@ -1890,8 +1957,28 @@ class _PasadaGuiadaScreenState extends State<PasadaGuiadaScreen> {
   int _avisados = 0;
   bool _registrando = false;
 
-  bool get _terminada => _indice >= widget.avisos.length;
-  Map<String, dynamic> get _actual => widget.avisos[_indice];
+  // S16-22: la pasada trabaja sobre su copia de la
+  // lista — un cliente cobrado a mitad de pasada SALE
+  // de ella, no queda sobre el snapshot fijo.
+  late final List<Map<String, dynamic>> _avisos =
+      List.of(widget.avisos);
+
+  bool get _terminada => _indice >= _avisos.length;
+  Map<String, dynamic> get _actual => _avisos[_indice];
+
+  Future<void> _cobrar() async {
+    final a = _actual;
+    await widget.alCobrar!(a);
+    if (!mounted || widget.alVolverDeCobrar == null) return;
+    final sigue = await widget.alVolverDeCobrar!(a);
+    if (!mounted || sigue) return;
+    setState(() => _avisos.removeAt(_indice));
+    mostrarSnack(
+      context,
+      'Ese cliente ya quedó cobrado: salió de la pasada.',
+      significado: SignificadoChip.exito,
+    );
+  }
 
   Future<void> _yaAvise() async {
     if (_registrando || _terminada) return;
@@ -1926,7 +2013,7 @@ class _PasadaGuiadaScreenState extends State<PasadaGuiadaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final total = widget.avisos.length;
+    final total = _avisos.length;
     return Scaffold(
       appBar: appBarIron( 'Pasada guiada'),
       body: SafeArea(
@@ -2017,19 +2104,46 @@ class _PasadaGuiadaScreenState extends State<PasadaGuiadaScreen> {
   Widget _zonaInferior(BuildContext context) {
     final a = _actual;
     final telefono = '${a['telefono'] ?? ''}'.trim();
+    // 20×20 T3 · S16-19: sin teléfono no hay envío
+    // posible — «Abrir WhatsApp» y «Ya avisé» quedan
+    // APAGADOS (antes se podía registrar un aviso nunca
+    // enviado) y la pasada ofrece agregar el teléfono en
+    // el sitio.
+    final sinTelefono = telefono.isEmpty;
+    final cidPasada = (a['cliente_id'] as num?)?.toInt() ?? 0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (sinTelefono && cidPasada > 0) ...[
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.phone_rounded, size: 18),
+                label: const Text('Agregar teléfono'),
+                onPressed: () async {
+                  final tel = await dialogoAgregarTelefono(
+                    context,
+                    clienteId: cidPasada,
+                  );
+                  if (tel == null || !mounted) return;
+                  setState(() => a['telefono'] = tel);
+                },
+              ),
+            ),
+            const SizedBox(height: AppEspacio.sm),
+          ],
           Row(
             children: [
               Expanded(
                 child: SizedBox(
                   height: 56,
                   child: FilledButton(
-                    onPressed: () => widget.alAbrirWhatsApp(a),
+                    onPressed: sinTelefono
+                        ? null
+                        : () => widget.alAbrirWhatsApp(a),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -2053,7 +2167,10 @@ class _PasadaGuiadaScreenState extends State<PasadaGuiadaScreen> {
                 child: SizedBox(
                   height: 56,
                   child: OutlinedButton(
-                    onPressed: _registrando ? null : _yaAvise,
+                    // S16-19: sin teléfono, «Ya avisé»
+                    // también queda apagado.
+                    onPressed:
+                        (_registrando || sinTelefono) ? null : _yaAvise,
                     child: const Text('Ya avisé'),
                   ),
                 ),
@@ -2068,7 +2185,10 @@ class _PasadaGuiadaScreenState extends State<PasadaGuiadaScreen> {
               // superficie.
               if (widget.alCobrar != null)
                 TextButton(
-                  onPressed: () => widget.alCobrar!(a),
+                  // S16-22: cobrar pasa por _cobrar, que
+                  // al volver comprueba si el cliente
+                  // sigue pendiente y lo retira si ya no.
+                  onPressed: _cobrar,
                   child: const Text('Cobrar'),
                 )
               else
