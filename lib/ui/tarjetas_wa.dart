@@ -122,18 +122,30 @@ List<String> erroresDatosTarjetaRecibo({
 /// el vigente del cliente, que puede ser de un cobro
 /// POSTERIOR (reenviar el recibo de marzo con el
 /// vencimiento de mayo certifica mal). Orden de verdad:
-/// 1. Si el pago de aquel día (o el último pago hasta ese
-///    día) trae su vencimiento resultante en su registro,
-///    ese manda.
+/// 1. Si el pago de aquel día trae su vencimiento
+///    resultante en su registro, ese manda.
 /// 2. Si hay pagos POSTERIORES al cobro, el vigente ya no
 ///    es el suyo: null (no se puede certificar).
 /// 3. Si fue el último cobro, el vigente ES el que dejó.
 /// [pagosCliente]: el JSON de cada pago del cliente en el
 /// espejo (campos fecha / pagado_hasta*).
+///
+/// ACT-153 A-04: la resolución por DÍA no basta — con dos
+/// pagos el mismo día, el recibo del primero certificaba
+/// el vencimiento del segundo (el orden intra-día no
+/// existe). Ahora: si el cobro trae su identidad
+/// ([opUuidCobro], el op_uuid que la fila del feed y el
+/// pago del espejo comparten), manda el pago que casa por
+/// identidad; sin identidad, dos resultantes DISTINTOS el
+/// mismo día son ambiguos → null (mejor no certificar que
+/// certificar lo ajeno); y el resultante de un pago de
+/// OTRO día ya no se hereda: sin resultante del día, solo
+/// queda la vía del vigente (reglas 2-3).
 String? pagadoHastaDeAquelCobro({
   required List<Map<String, dynamic>> pagosCliente,
   required String fechaCobroIso,
   required String? pagadoHastaActual,
+  String? opUuidCobro,
 }) {
   final diaCobro =
       fechaCobroIso.length >= 10 ? fechaCobroIso.substring(0, 10) : '';
@@ -143,30 +155,56 @@ String? pagadoHastaDeAquelCobro({
     return f.length >= 10 ? f.substring(0, 10) : f;
   }
 
-  final ordenados = [...pagosCliente]
-    ..sort((a, b) => fechaDe(a).compareTo(fechaDe(b)));
-  String? resultante;
-  var hayPosteriores = false;
-  for (final p in ordenados) {
-    final f = fechaDe(p);
-    if (f.isEmpty) continue;
-    if (f.compareTo(diaCobro) > 0) {
-      hayPosteriores = true;
-      continue;
-    }
+  String? resultanteDe(Map<String, dynamic> p) {
     for (final clave in const [
       'pagado_hasta',
       'nuevo_pagado_hasta',
       'pagado_hasta_resultante',
     ]) {
       final v = '${p[clave] ?? ''}'.trim();
-      if (v.length >= 10) resultante = v.substring(0, 10);
+      if (v.length >= 10) return v.substring(0, 10);
+    }
+    return null;
+  }
+
+  String? vigenteSiUltimo(bool hayPosteriores) {
+    if (hayPosteriores) return null;
+    final actual = (pagadoHastaActual ?? '').trim();
+    return actual.length >= 10 ? actual.substring(0, 10) : null;
+  }
+
+  var hayPosteriores = false;
+  final delDia = <Map<String, dynamic>>[];
+  for (final p in pagosCliente) {
+    final f = fechaDe(p);
+    if (f.isEmpty) continue;
+    if (f.compareTo(diaCobro) > 0) {
+      hayPosteriores = true;
+    } else if (f == diaCobro) {
+      delDia.add(p);
     }
   }
-  if (resultante != null) return resultante;
-  if (hayPosteriores) return null;
-  final actual = (pagadoHastaActual ?? '').trim();
-  return actual.length >= 10 ? actual.substring(0, 10) : null;
+  // 1 (A-04): la identidad del pago manda sobre el día.
+  final uuid = (opUuidCobro ?? '').trim();
+  if (uuid.isNotEmpty) {
+    for (final p in delDia) {
+      if ('${p['op_uuid'] ?? ''}' == uuid) {
+        return resultanteDe(p) ?? vigenteSiUltimo(hayPosteriores);
+      }
+    }
+  }
+  // 2 (A-04): los resultantes DEL DÍA — uno solo (o varios
+  // con el mismo valor) certifican; dos distintos sin
+  // identidad que los desambigüe, ninguno.
+  final resultantesDia = <String>{};
+  for (final p in delDia) {
+    final r = resultanteDe(p);
+    if (r != null) resultantesDia.add(r);
+  }
+  if (resultantesDia.length == 1) return resultantesDia.first;
+  if (resultantesDia.length > 1) return null;
+  // 3: sin resultante del día, la vía del vigente.
+  return vigenteSiUltimo(hayPosteriores);
 }
 
 // ── Lienzo común ────────────────────────────────────────────
