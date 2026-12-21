@@ -902,8 +902,12 @@ class _PagoScreenState extends State<PagoScreen> {
             // deshace (el dueño viendo la cola de su
             // teléfono), la confirmación lo DICE: deshacer lo
             // ajeno es potestad del dueño, pero no a ciegas.
+            // 20×20 T3 · S05-07: el método del cobro
+            // también va en la confirmación de deshacer
+            // (existía en el dato y no se enseñaba).
             '¿Deshacer el cobro de ${u.nombre} por '
-            '${fmtMonto(u.monto)} CUP (${u.hora})?'
+            '${fmtMonto(u.monto)} CUP '
+            '(${u.metodo == 'transferencia' ? 'transferencia' : 'efectivo'}, ${u.hora})?'
             '${u.esLocal && u.telegramUserId != null && _auth.telegramId != null && u.telegramUserId != _auth.telegramId ? '\nLo registró otro usuario en este teléfono.' : ''}'),
         acciones: [
           TextButton(
