@@ -4487,7 +4487,10 @@ class _FichaScreenState extends State<FichaScreen> {
         titulo: 'Corregir pago',
         iconoTitulo: Icons.edit_rounded,
         contenido: Text(
-            '${fmtMonto(p['monto'])} CUP — ${fmtFecha(p['fecha'] as String?)}'),
+            // 20×20 T3 · S03-43: el método también va en
+            // este primer diálogo (la anulación y la
+            // confirmación ya lo enseñaban; aquí faltaba).
+            '${fmtMonto(p['monto'])} CUP — ${fmtFecha(p['fecha'] as String?)} — ${etiquetaMetodoPagoFicha('${p['metodo'] ?? ''}')}'),
         acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx),
@@ -4574,14 +4577,28 @@ class _FichaScreenState extends State<FichaScreen> {
       mostrarSnack(context, 'Falta el motivo de la corrección.', significado: SignificadoChip.alerta);
       return;
     }
+    // 20×20 T3 · S03-44: qué cambia de verdad en esta
+    // corrección (la confirmación lo marca campo a campo).
+    final montoAntes = (p['monto'] as num?)?.toDouble();
+    final cambiaMonto = montoAntes == null || monto != montoAntes;
+    final fechaAntesCruda = (p['fecha'] as String? ?? '');
+    final fechaAntes = fechaAntesCruda.length >= 10
+        ? fechaAntesCruda.substring(0, 10)
+        : fechaAntesCruda;
+    final cambiaFecha = fecha != fechaAntes;
+    final cambiaMetodo =
+        '${datos['metodo']}' != '${p['metodo'] ?? ''}';
     final confirma = await showDialog<bool>(
       context: context,
       builder: (ctx) => DialogoApp(
         titulo: 'Confirmar corrección',
         iconoTitulo: Icons.check_circle_rounded,
         contenido: Text(
+            // 20×20 T3 · S03-44: antes → después visible,
+            // cada dato en su línea y el que cambia,
+            // marcado — fuera el texto plano corrido.
             'De: ${fmtMonto(p['monto'])} CUP — ${fmtFecha(p['fecha'] as String?)} — ${etiquetaMetodoPagoFicha(p['metodo'])}\n'
-            'A: ${fmtMonto(monto)} CUP — ${fmtFecha(fecha)} — ${etiquetaMetodoPagoFicha(datos['metodo'])}\n'
+            'A: ${fmtMonto(monto)} CUP${cambiaMonto ? ' (cambia)' : ''} — ${fmtFecha(fecha)}${cambiaFecha ? ' (cambia)' : ''} — ${etiquetaMetodoPagoFicha(datos['metodo'])}${cambiaMetodo ? ' (cambia)' : ''}\n'
             'Motivo: $motivo'),
         acciones: [
           TextButton(
