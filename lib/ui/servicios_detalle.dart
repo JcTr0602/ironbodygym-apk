@@ -185,20 +185,31 @@ class _HojaRevertirVentaState extends State<HojaRevertirVenta> {
       cuerpo: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 20×20 T3 · m084-05: el importe MANDA y cada
+          // consecuencia va en su línea — fuera el párrafo
+          // jurídico único con el monto entre paréntesis.
           Text(
-              'Se registrará un reverso auditable de esta venta '
-              '(${fmtMonto(((v['precio_unitario'] as num?)?.toDouble() ?? 0) * ((v['cantidad'] as num?)?.toDouble() ?? 0))} CUP). '
+              fmtMonto(((v['precio_unitario'] as num?)
+                          ?.toDouble() ??
+                      0) *
+                  ((v['cantidad'] as num?)?.toDouble() ?? 0)),
+              style: AppTexto.titulo),
+          const Text('CUP · reverso auditable de esta venta'),
+          const SizedBox(height: AppEspacio.sm),
+          Text(
               // 1.39 G-A-39: la frase de stock se compone por
               // tipo — antes prometía dosis+pomo también para el
               // agua suelta (sin dosis) y para la dosis sin agua
               // (sin devolución de agua).
-              '${switch (v['tipo']) {
+              '• ${switch (v['tipo']) {
                 'dosis_con_agua' =>
                   'La dosis vuelve al pomo y el pomo vuelve al agua común',
                 'agua_suelta' => 'El pomo vuelve al agua común',
                 _ => 'La dosis vuelve al pomo',
-              }}'
-              '${com > 0 ? ' y se restan los ${fmtMonto(com)} CUP de comisión' : ''}.'),
+              }}'),
+          if (com > 0)
+            Text('• Se restan los ${fmtMonto(com)} CUP de '
+                'comisión'),
           const SizedBox(height: AppEspacio.md),
           CampoTexto(
             controller: _motivoCtrl,
