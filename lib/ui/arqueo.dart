@@ -584,19 +584,33 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                               // DIN2-1-09: con una lectura
                               // secundaria fallida no se
                               // afirma el cuadre.
+                              // 20×20 T3 · S06-06: tampoco se
+                              // afirma «Todo cuadrado» con el
+                              // bloque de exceso sin aplicar
+                              // presente en la misma pantalla
+                              // — el titular habla solo de
+                              // pendientes de cobro entonces.
                               titulo: _falloSecundario
                                   ? 'Nada pendiente en la lectura '
                                       'principal.'
-                                  : 'Nada pendiente. Todo cuadrado.',
+                                  : _sinAplicar.isNotEmpty
+                                      ? 'Nada pendiente de cobro.'
+                                      : 'Nada pendiente. Todo cuadrado.',
                               subtitulo: _falloSecundario
                                   ? 'Parte de los datos no se '
                                       'pudo leer (diferencias o '
                                       'recogido sin aplicar): '
                                       'reintenta antes de dar el '
                                       'día por cuadrado.'
-                                  : 'El esperado se calcula '
-                                      'solo sobre datos confirmados '
-                                      'por el servidor.',
+                                  : _sinAplicar.isNotEmpty
+                                      ? 'Abajo queda lo recogido '
+                                          'sin aplicar: ya está en '
+                                          'tu mano y se descuenta '
+                                          'cuando sincronice sus '
+                                          'pagos.'
+                                      : 'El esperado se calcula '
+                                          'solo sobre datos confirmados '
+                                          'por el servidor.',
                             ),
                             // 1.39 (Argón M3B-03): el exceso
                             // se ve TAMBIÉN sin pendientes.
@@ -875,6 +889,10 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   // exista, la tarjeta lleva el sello «Liquidado» y el
   // panel de acciones (resumen B1 + Deshacer B2).
   String? _uuidEnCola;
+  // 20×20 T3 · S06-13: la última comprobación de la
+  // cola/resumen FALLÓ — el «sin cola» pintado no es
+  // un hecho verificado y la pantalla lo dice.
+  bool _enColaSinComprobar = false;
   // (M2-BC B1) resumen de la última liquidación de la
   // moneda elegida, para enviarlo por WhatsApp; se compone
   // al liquidar y se persiste en meta para sobrevivir a
@@ -1117,6 +1135,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     // DIN2-1-11: la lectura de la cola también puede
     // fallar: sin captura, la excepción dejaba el sello
     // viejo pintado para siempre.
+    // 20×20 T3 · S06-13: el fallo de CUALQUIERA de las
+    // dos lecturas queda marcado — asignar null sin más
+    // pintaba un falso «sin cola» (sin sello ni
+    // acciones, indistinguible de no tener liquidación).
+    var sinComprobar = false;
     String? uuid;
     try {
       uuid = await uuidLiquidacionEnCola(widget.telegramId, m);
@@ -1125,6 +1148,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       // sello viejo quedaba pintado sin rastro del porqué).
       AppLog.error('arqueo', 'refrescar_en_cola_fallo', d: '$e');
       uuid = null;
+      sinComprobar = true;
     }
     String? resumen;
     try {
@@ -1132,6 +1156,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
           .getMeta('resumen_liq_${widget.telegramId}_$m');
     } catch (e) {
       AppLog.error('arqueo', 'resumen_en_cola_fallo', d: '$e');
+      sinComprobar = true;
     }
     // 20×20 T3 · S06-14: si persistir el resumen falló
     // al liquidar, manda la copia EN MEMORIA de esta
@@ -1144,6 +1169,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
         _uuidEnCola = uuid;
         _resumenReciente = resumen;
         _monedaEnCola = uuid == null ? null : m;
+        _enColaSinComprobar = sinComprobar;
       });
     }
   }
@@ -1226,8 +1252,15 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       mostrarSnack(context, 'Liquidación deshecha',
           significado: SignificadoChip.exito);
     } else {
+      // 20×20 T3 · S06-18: el false del servicio NO
+      // siempre es «ya sincronizó» (también: la op ya no
+      // está, o la copia de seguridad no se pudo
+      // guardar) — no se afirma la causa que no se sabe.
       mostrarSnack(context,
-          'Ya no se puede deshacer: la liquidación ya sincronizó.',
+          'Ya no se puede deshacer desde aquí: puede que '
+          'ya sincronizó o que la copia de seguridad '
+          'falló. Comprueba el estado antes de darla por '
+          'sincronizada.',
           significado: SignificadoChip.error);
     }
     await _cargar();
@@ -1710,6 +1743,19 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                           ],
                         ),
                       ),
+                      // 20×20 T3 · S06-13: si la
+                      // comprobación de la cola falló, se
+                      // dice — la ausencia del panel de
+                      // abajo no afirma «sin liquidación
+                      // en cola».
+                      if (_enColaSinComprobar) ...[
+                        const SizedBox(height: AppEspacio.md),
+                        const Text(
+                          'La liquidación en cola no se '
+                          'pudo comprobar en esta carga.',
+                          style: AppTexto.secundario,
+                        ),
+                      ],
                       // (M2-BC B1/B2) panel de la liquidación
                       // EN COLA de esta moneda: enviar el
                       // resumen al entrenador o deshacerla
