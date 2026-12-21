@@ -268,9 +268,16 @@ void main() {
     jornadaViewport(tester);
     await _montar(tester);
     await jornadaEsperar(tester, find.textContaining('Whey'));
-    expect(find.textContaining('3.000 CUP · fiado'), findsOneWidget,
+    // ACT-153 P-01/P-02: la marca del fiado vive ahora en
+    // R2 («Fiado» bajo el importe), no como sufijo del
+    // importe: la propiedad de A-08 —la fila no es muda y
+    // enseña importe + marca sin sumar— se verifica en su
+    // sitio nuevo.
+    expect(find.text('3.000 CUP'), findsOneWidget,
         reason: 'la fila fiada en cola no puede ser muda: '
-            'su importe informativo va con su marca');
+            'su importe informativo se pinta');
+    expect(find.text('Fiado'), findsOneWidget,
+        reason: 'y su marca va en R2 (P-01)');
     expect(find.textContaining('+3.000'), findsNothing,
         reason: 'el fiado no entra en el cobrado');
     expect(tester.takeException(), isNull);

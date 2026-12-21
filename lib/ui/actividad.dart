@@ -1590,6 +1590,27 @@ class _ActividadScreenState extends State<ActividadScreen>
               fiadoCup = cantF * precioF;
             }
           }
+          // ACT-153 P-01: el método de la op se estampa
+          // desde su payload cuando este lo afirma
+          // (metodo / metodo_pago): el detalle local no
+          // siempre lo nombra —la inscripción lo trae en
+          // metodo_pago y su detalle no lo incluye— y la
+          // fila lo necesita en R2 sin inventarlo. Solo se
+          // estampa lo afirmado; el resto cae al parseo del
+          // detalle o al defecto visible de los cobros.
+          String? metodoOp;
+          for (final claveMetodo in const ['metodo', 'metodo_pago']) {
+            final crudo =
+                '${payload[claveMetodo] ?? ''}'.trim().toLowerCase();
+            if (crudo.contains('transferencia')) {
+              metodoOp = 'Transferencia';
+              break;
+            }
+            if (crudo == 'tarjeta') {
+              metodoOp = 'Tarjeta';
+              break;
+            }
+          }
           lista.add({
             'ts': creadaTs,
             'actor': actor,
@@ -1606,6 +1627,7 @@ class _ActividadScreenState extends State<ActividadScreen>
             if (esFiadoCola != null) 'es_fiado': esFiadoCola,
             if (fiadoCup > 0) '_monto_fiado_cup': fiadoCup,
             if (fiadoUsd > 0) '_monto_fiado_usd': fiadoUsd,
+            if (metodoOp != null) '_metodo_op': metodoOp,
             if (nombreOp != null) '_nombre_op': nombreOp,
           });
         } catch (e) {
@@ -3169,6 +3191,17 @@ class _ActividadScreenState extends State<ActividadScreen>
   String _metodoDe(Map<String, dynamic> a) =>
       metodoDeActividad('${a['detalle'] ?? ''}');
 
+  /// ACT-153 P-01: el método de un ítem para la fila y los
+  /// desgloses: el estampado de la fusión si la op lo afirmó
+  /// en su payload (`_metodo_op`); si no, el parseado del
+  /// detalle. '' cuando el dato no nombra ninguno — en un
+  /// cobro, quien pinta decide el defecto VISIBLE: Efectivo.
+  String _metodoItem(Map<String, dynamic> a) {
+    final estampado = '${a['_metodo_op'] ?? ''}';
+    if (estampado.isNotEmpty) return estampado;
+    return _metodoDe(a);
+  }
+
   /// v1.3.5 (Fase 1, C3): hora para el subtítulo. 1.32:
   /// la composición vive en la función pura
   /// [horasSubtituloActividad] (dos horas cuando la fila
@@ -3177,17 +3210,21 @@ class _ActividadScreenState extends State<ActividadScreen>
       horasSubtituloActividad(a, ahoraHabana());
 
   /// v1.3.5 (Fase 1, C1+C2+C3): subtítulo compacto de 1 línea:
-  /// "Tipo · Método · Hora · Entrenador". Sin duplicar el título ni
+  /// "Tipo · Hora · Entrenador". Sin duplicar el título ni
   /// el monto (el monto va solo a la derecha, en verde).
+  /// ACT-153 P-03: el MÉTODO sale de esta línea — vive en
+  /// R2, bajo el importe (P-01) — y la línea del hecho queda
+  /// Tipo · Hora del hecho · Actor, en ese orden fijo: el
+  /// actor va el último a propósito, es el primer segmento
+  /// que la elipsis sacrifica cuando no cabe (la hora del
+  /// hecho y el tipo no se recortan por esta causa). Esto
+  /// refuta la regla de ACT-IMPL-6 de esconder el efectivo:
+  /// el método se nombra siempre, pero en su sitio (la
+  /// derecha), no mezclado con el cuándo.
   String _subtituloNuevo(Map<String, dynamic> a, String titulo) {
     final partes = <String>[];
     final tipo = _tituloAccion('${a['accion'] ?? ''}');
     if (tipo != titulo && tipo.isNotEmpty) partes.add(tipo);
-    final metodo = _metodoDe(a);
-    // ACT-IMPL-6: el método solo se nombra cuando es
-    // transferencia; el efectivo es el defecto y nombrarlo
-    // en cada fila es ruido.
-    if (metodo == 'Transferencia') partes.add(metodo);
     final hora = _horaSubtitulo(a);
     if (hora.isNotEmpty) partes.add(hora);
     final actor = '${a['actor'] ?? ''}'.trim();
@@ -4673,9 +4710,42 @@ class _ActividadScreenState extends State<ActividadScreen>
       if (badgeCup > 0) '$signoMonto${fmtMonto(badgeCup)} CUP',
       if (badgeUsd > 0) '$signoMonto${fmtMonto(badgeUsd)} USD',
     ];
-    if (esFiadoItem && lineasMonto.isNotEmpty) {
-      lineasMonto[0] = '${lineasMonto[0]} · fiado';
+    // ACT-153 P-01: R2 — el método bajo el importe, siempre
+    // nombrado en las operaciones de dinero (fuera de R1 el
+    // sufijo «· fiado»: lo dice R2). El fiado manda y va en
+    // alerta; sin método en el dato, un cobro se lee
+    // Efectivo (defecto VISIBLE, no ausencia); en las
+    // operaciones sin cobro, R2 solo aparece si el dato
+    // trae método explícito; en la fila de anulación, nunca
+    // (su método es el de la operación original).
+    final esAnulacionFila = accion.toLowerCase().contains('anular_');
+    var metodoR2 = '';
+    if (esFiadoItem) {
+      metodoR2 = 'Fiado';
+    } else if (!esAnulacionFila) {
+      final mItem = _metodoItem(a);
+      if (mItem.isNotEmpty) {
+        metodoR2 = mItem;
+      } else if (tieneMonto &&
+          (vestido == VestidoImporte.cobrado ||
+              vestido == VestidoImporte.enCola ||
+              vestido == VestidoImporte.gasto)) {
+        metodoR2 = 'Efectivo';
+      }
     }
+    final colorMetodoR2 = switch (metodoR2) {
+      'Fiado' => AppColores.alerta,
+      'Transferencia' => AppColores.azulAgua,
+      _ => AppColores.textoSecundario(context),
+    };
+    // La forma compacta «Transf.» solo cuando el ancho y la
+    // escala la exigen (≤360 dp con texto ≥1,15).
+    final metodoR2Pintado =
+        (metodoR2 == 'Transferencia' &&
+                MediaQuery.sizeOf(context).width <= 360 &&
+                MediaQuery.textScalerOf(context).scale(1) >= 1.15)
+            ? 'Transf.'
+            : metodoR2;
     // v1.3.5 (Fase 1, C4): lookup O(1).
     final pendiente = _pendienteSync(a);
     // ACT-IMPL-18: la línea de detalle se calcula UNA vez
@@ -4789,6 +4859,20 @@ class _ActividadScreenState extends State<ActividadScreen>
                         ],
                       ),
                     ),
+                  // ACT-153 P-01: R2 — el método bajo el
+                  // importe (etiqueta 12 semibold, con su
+                  // color: el fiado en alerta, la
+                  // transferencia en azulAgua, el efectivo
+                  // en secundario). También se resalta al
+                  // buscar: el método es buscable y se ve.
+                  if (metodoR2.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    _textoResaltado(
+                      metodoR2Pintado,
+                      AppTexto.etiqueta.copyWith(color: colorMetodoR2),
+                      1,
+                    ),
+                  ],
                   // ACT-IMPL-6: fuera el check verde y el
                   // chevron, que no informan. Queda solo la
                   // marca cuando la fila espera subida; en la
