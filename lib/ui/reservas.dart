@@ -1213,9 +1213,13 @@ class _ReservasScreenState extends State<ReservasScreen> {
       final ok = await DialogoApp.confirmar(
         context,
         titulo: 'Confirmar reserva',
-        mensaje: '${r.clienteNombre} aparta ${r.cantidad} × '
-            '${r.suplementoNombre} a ${fmtMonto(r.precioUnitario)} ${r.moneda} '
-            '(${fmtMonto(r.totalFoto)} ${r.moneda} en total).\n\n'
+        // 20×20 T3 · m116-01: precio unitario y total en
+        // líneas propias — antes iban enterrados en un
+        // párrafo corrido con la explicación del apartado.
+        mensaje: '${r.clienteNombre} aparta:\n'
+            '${r.cantidad} × ${r.suplementoNombre}\n'
+            'Precio: ${fmtMonto(r.precioUnitario)} ${r.moneda} c/u\n'
+            'Total: ${fmtMonto(r.totalFoto)} ${r.moneda}\n\n'
             '${venceTxt.isEmpty ? 'El apartado dura hasta que pague o venza' : 'El apartado ${venceTxt.toLowerCase()}'}: ese stock no se puede vender '
             'a nadie más hasta que pague o venza.',
         aceptar: 'Confirmar',
