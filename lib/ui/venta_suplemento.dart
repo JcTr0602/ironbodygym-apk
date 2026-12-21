@@ -394,9 +394,14 @@ class _VentaSuplementoScreenState
       // nace a nombre de una foto vieja).
       // 1.49 (A8d-03): un solo cliente por PK, no el padrón
       // entero (mirrorPorIds, como ya hace _stockVigente).
+      final idValidado = _clienteId;
       LocalDb.instance
           .mirrorPorIds('clientes', [_clienteId!]).then((clientes) {
-        if (!mounted || _clienteId == null) return;
+        // 20×20 T5 · m033-04: la validación juzga SOLO el
+        // id que la lanzó — si el comprador cambió a mano
+        // mientras tanto, su elección no se borra por el
+        // veredicto sobre el anterior.
+        if (!mounted || _clienteId != idValidado) return;
         final filaSel = clientes
             .where((c) => (c['id'] as num?)?.toInt() == _clienteId)
             .firstOrNull;
@@ -1712,7 +1717,15 @@ class _VentaSuplementoScreenState
           // el radio vuelve a donde estaba — «inscribir_nuevo»
           // no es un tipo de comprador confirmable aquí.
           final anterior = _tipoComprador;
-          setState(() => _tipoComprador = 'inscribir_nuevo');
+          setState(() {
+            _tipoComprador = 'inscribir_nuevo';
+            // 20×20 T5 · m038a-03: el fiado se apaga
+            // también en esta salida de «cliente» (como
+            // en la de externo, A8d-17): latente,
+            // reaparecía encendido al volver a cliente
+            // con el switch en su valor crudo.
+            _esFiado = false;
+          });
           _irAInscripcionVenta().then((hecho) {
             if (!hecho && mounted) {
               setState(() => _tipoComprador = anterior);

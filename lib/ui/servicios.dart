@@ -773,7 +773,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           final p = jsonDecode(op['payload'] as String);
           if (p is! Map) continue;
           if ((p['pomo_id'] as num?)?.toInt() != pid) continue;
-          if (p['casa'] == true) continue;
+          // 20×20 T5 · m056b-02: la exclusión de Casa en
+          // la COLA usa el mismo criterio tolerante que
+          // la del espejo (esCasaTolerante): con == true
+          // estricto, una venta Casa encolada con casa=1
+          // contaba dosis y falseaba la autonomía.
+          if (esCasaTolerante(p['casa'])) continue;
           final tipo = '${p['tipo'] ?? ''}';
           if (tipo != 'dosis_sin_agua' && tipo != 'dosis_con_agua') {
             continue;
@@ -1838,13 +1843,38 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                     icono: Icons.star_rounded,
                   ),
                 if (_esDueno && cliente == null)
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title:
-                        const Text('Consumo Casa (para el dueño)'),
-                    value: paraDuenoCasa,
-                    onChanged: (v) =>
-                        setD(() => paraDuenoCasa = v ?? false),
+                  // 20×20 T5 · m062aa-02: la opción Casa
+                  // va PLEGADA (una fila que se despliega),
+                  // no un CheckboxListTile completo siempre
+                  // desplegado en cada venta sin cliente.
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: Text(
+                        paraDuenoCasa
+                            ? 'Consumo Casa (para el dueño) · marcado'
+                            : 'Consumo Casa (para el dueño)',
+                        style: AppTexto.cuerpo),
+                    children: [
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Es consumo del dueño: '
+                            'sin cobro'),
+                        value: paraDuenoCasa,
+                        onChanged: (v) => setD(() {
+                          paraDuenoCasa = v ?? false;
+                          // m062b-01/h6-01: al marcar Casa,
+                          // el vendedor se normaliza al
+                          // TITULAR del pomo (la fuente del
+                          // stock): un «Yo» residual sin
+                          // pomo propio dejaba Cobrar
+                          // apagado y sin salida.
+                          if (paraDuenoCasa) {
+                            vendedorSel = titularPomoTid;
+                            responsableSel = vendedorSel;
+                          }
+                        }),
+                      ),
+                    ],
                   ),
                 const SizedBox(height: 12),
                 // 1.25 T120 (F4-19): los dos contadores van en un
@@ -1901,7 +1931,27 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 // la misma lógica de la venta simple: «A nombre
                 // de» ofrece solo al titular del pomo y a «Yo»
                 // (regla de Jc 2026-10-29 para dosis).
-                if (_esDueno && !esCasa) ...[
+                // 1.15 V7: Casa no ofrece método de cobro.
+                if (!esCasa && metodosActivos.length > 1) ...[
+                  const SizedBox(height: 8),
+                  SegmentedButton<String>(
+                    segments: [
+                      for (final x in metodosActivos)
+                        ButtonSegment(
+                            value: x,
+                            label: Text(x == 'efectivo'
+                                ? 'Efectivo'
+                                : 'Transferencia')),
+                    ],
+                    selected: {metodo},
+                    onSelectionChanged: (s) =>
+                        setD(() => metodo = s.first),
+                  ),
+                ],
+                if (_esDueno &&
+                    !esCasa &&
+                    titularPomoTid != null &&
+                    titularPomoTid != _miTid) ...[
                   const SizedBox(height: 8),
                   // Ronda 3: fila rótulo+selector de la casa
                   // (_FilaRotuloSelector) — el rótulo cede
@@ -1924,8 +1974,21 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                           OpcionSelector<int?>(_miTid, 'Yo (dueño)'),
                       ],
                       alCambiar: (v) => setD(() {
-                        vendedorSel = v ?? vendedorSel;
-                        responsableSel = vendedorSel;
+                        // 20×20 T5 · m062b-02/h6-05: el
+                        // responsable solo sigue al
+                        // vendedor si VENÍA siguiéndolo;
+                        // un retorno null no conserva al
+                        // vendedor forzando al responsable,
+                        // y una entrega asignada a mano
+                        // («Yo») no se borra al cambiar
+                        // de vendedor.
+                        if (v == null || v == vendedorSel) return;
+                        final seguiaAlVendedor =
+                            responsableSel == vendedorSel;
+                        vendedorSel = v;
+                        if (seguiaAlVendedor) {
+                          responsableSel = vendedorSel;
+                        }
                       }),
                     ),
                   ),
@@ -1978,23 +2041,6 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                       ),
                     ],
                   ),
-                // 1.15 V7: Casa no ofrece método de cobro.
-                if (!esCasa && metodosActivos.length > 1) ...[
-                  const SizedBox(height: 8),
-                  SegmentedButton<String>(
-                    segments: [
-                      for (final x in metodosActivos)
-                        ButtonSegment(
-                            value: x,
-                            label: Text(x == 'efectivo'
-                                ? 'Efectivo'
-                                : 'Transferencia')),
-                    ],
-                    selected: {metodo},
-                    onSelectionChanged: (s) =>
-                        setD(() => metodo = s.first),
-                  ),
-                ],
                 // F2B-04: si Cobrar va apagado, su causa va AQUÍ,
                 // junto a la acción, con icono (no solo color).
                 if (pomoEfectivo == null ||
@@ -2024,8 +2070,20 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 ],
                 const SizedBox(height: 12),
                 if (esCasa)
-                  const Text('Consumo del dueño · sin cobro',
-                      style: AppTexto.cuerpo)
+                  // 20×20 T5 · m063-02: el resumen Casa
+                  // también dice cantidad y reparto (era
+                  // el único resumen sin las dosis).
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                          '$n dosis ($m con agua · ${n - m} sin agua)',
+                          style: AppTexto.secundario),
+                      const SizedBox(height: 4),
+                      const Text('Consumo del dueño · sin cobro',
+                          style: AppTexto.cuerpo),
+                    ],
+                  )
                 else
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -4164,7 +4222,12 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
           'Cliente',
           esCasa
               ? 'Consumo del dueño (Casa)'
-              : (cliente?['nombre'] as String?) ?? 'Sin identificar',
+              : '${(cliente?['nombre'] as String?) ?? 'Sin identificar'}'
+                  // 20×20 T5 · m073-02: el subtítulo del
+                  // cliente (carnet/edad) también va en la
+                  // revisión — se calculaba en el build y
+                  // no llegaba aquí.
+                  '${cliente == null || subtituloClienteVenta(cliente!).isEmpty ? '' : ' · ${subtituloClienteVenta(cliente!)}'}',
         ),
         _filaRecibo(
           tipo == 'agua_suelta' ? 'Pomos' : 'Dosis',
@@ -4185,6 +4248,19 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
               vendedorSel == _miTid
                   ? 'Yo (dueño)'
                   : (_personas[vendedorSel] ?? 'Entrenador'),
+            ),
+          // 20×20 T5 · m073-01: el responsable de la
+          // entrega del efectivo también se confirma en
+          // la revisión (va en el payload y no se veía).
+          if (_esDueno &&
+              metodo == 'efectivo' &&
+              vendedorSel != _miTid &&
+              responsableSel != null)
+            _filaRecibo(
+              'Efectivo lo entrega',
+              responsableSel == _miTid
+                  ? 'Yo (dueño)'
+                  : (_personas[responsableSel] ?? 'El vendedor'),
             ),
           if (_esDueno &&
               tipo != 'agua_suelta' &&
@@ -4235,6 +4311,15 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
             precioServicioMetodo(_ajustes, tipo, m) > 0)
           m,
     ];
+    // 20×20 T5 · m073-06/m075a-01: el método se recorta
+    // contra los activos antes de calcular el precio y
+    // de pintar el SegmentedButton — un metodoInicial ya
+    // inactivo no llega ni a la revisión ni al payload.
+    if (!esCasa &&
+        metodosActivos.isNotEmpty &&
+        !metodosActivos.contains(metodo)) {
+      metodo = metodosActivos.first;
+    }
     final precioUnit =
         precioServicioMetodo(_ajustes, tipo, metodo);
     // F3B-09: fase de revisión — la misma hoja, con la
@@ -4360,13 +4445,26 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
               icono: Icons.star_rounded,
             ),
           if (_esDueno && cliente == null)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title:
-                  const Text('Consumo Casa (para el dueño)'),
-              value: paraDuenoCasa,
-              onChanged: (v) =>
-                  setState(() => paraDuenoCasa = v ?? false),
+            // 20×20 T5 · m074ba-03: la Casa va PLEGADA
+            // (como en la múltiple, m062aa-02), no un
+            // CheckboxListTile completo en cada venta.
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                  paraDuenoCasa
+                      ? 'Consumo Casa (para el dueño) · marcado'
+                      : 'Consumo Casa (para el dueño)',
+                  style: AppTexto.cuerpo),
+              children: [
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                      'Es consumo del dueño: sin cobro'),
+                  value: paraDuenoCasa,
+                  onChanged: (v) => setState(
+                      () => paraDuenoCasa = v ?? false),
+                ),
+              ],
             ),
           // F3B-09: …después la CANTIDAD, con el TOTAL pegado
           // al stepper (antes el stepper cerraba el diálogo
@@ -4492,8 +4590,20 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                           OpcionSelector<int?>(e.key, e.value),
                   ],
                   alCambiar: (v) => setState(() {
-                    vendedorSel = v ?? vendedorSel;
-                    responsableSel = vendedorSel;
+                    // 20×20 T5 · m075a-07: como en la
+                    // múltiple (m062b-02): el responsable
+                    // solo sigue al vendedor si venía
+                    // siguiéndolo; una entrega asignada
+                    // a mano se conserva y un retorno
+                    // null no fuerza nada.
+                    if (v != null && v != vendedorSel) {
+                      final seguiaAlVendedor =
+                          responsableSel == vendedorSel;
+                      vendedorSel = v;
+                      if (seguiaAlVendedor) {
+                        responsableSel = vendedorSel;
+                      }
+                    }
                     // 20×20 T3 · m058-01: al pasar a «Yo»,
                     // la cantidad se recorta al saldo del
                     // pomo propio si lo excedía.

@@ -279,7 +279,12 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     // (Buscar), ese cliente nace elegido; cambiarlo sigue
     // siendo posible en el selector de siempre.
     _clienteId = widget.clienteInicialId;
-    _clienteNombre = widget.clienteInicialNombre ?? '';
+    // 20×20 T5 · m032a-01: id y nombre iniciales son UNA
+    // pareja — un nombre sin id (o al revés) no nace como
+    // comprador fantasma: sin id no hay nombre que adoptar.
+    _clienteNombre = widget.clienteInicialId == null
+        ? ''
+        : (widget.clienteInicialNombre ?? '');
     _cargar();
   }
 
