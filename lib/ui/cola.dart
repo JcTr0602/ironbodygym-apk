@@ -4333,16 +4333,17 @@ class _ColaScreenState extends State<ColaScreen> {
     // bloque de bloqueadas. Sustituye la traducción
     // artesanal de 3 casos que vivía aquí: el texto técnico
     // crudo ya no llega al diálogo.
+    // 1.53 (D7-1): sin veredicto del servidor guardado,
+    // la op en revisión murió en este teléfono.
+    final sinVeredictoServidor =
+        '${op['resultado_servidor'] ?? ''}'.isEmpty;
     final expl = explicacionOp(
         estado: estado,
         error: error,
         codigoError: '${op['codigo_error'] ?? ''}',
         hayInternet: _hayInternet,
         esDueno: _esDueno,
-        // 1.53 (D7-1): sin veredicto del servidor guardado,
-        // la op en revisión murió en este teléfono.
-        sinVeredictoServidor:
-            '${op['resultado_servidor'] ?? ''}'.isEmpty);
+        sinVeredictoServidor: sinVeredictoServidor);
     final mostrarExpl = error.isNotEmpty ||
         estado == 'rechazada' ||
         estado == 'necesita_revision';
@@ -4464,13 +4465,30 @@ class _ColaScreenState extends State<ColaScreen> {
                   style: TextStyle(color: AppColores.naranja)),
             ),
           ],
+          // 1.53 (H-08): en revisión SIN veredicto del
+          // servidor no hay incidencia que revisar (la op
+          // nunca llegó): la salida primaria es
+          // «Reintentar» para ambos roles, como manda el
+          // texto de D7. CON veredicto sigue GD-04.
+          if (estado == 'necesita_revision' && sinVeredictoServidor)
+            TextButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await _reenviar(op);
+              },
+              child: const Text('Reintentar',
+                  style: TextStyle(
+                      color: AppColores.naranja, fontWeight: FontWeight.bold)),
+            ),
           // 1.39 (GD-04): en el detalle, la salida
           // primaria de una op en revisión (solo dueño)
           // es «Revisar»: navega a la pantalla de
           // incidencias y la Cola recarga al volver (la
           // op resuelta se cierra sola por GS-01).
           // «Cancelar» queda como acción secundaria.
-          if (estado == 'necesita_revision' && _esDueno)
+          if (estado == 'necesita_revision' &&
+              !sinVeredictoServidor &&
+              _esDueno)
             TextButton(
               onPressed: () async {
                 Navigator.of(ctx).pop();
@@ -4601,16 +4619,17 @@ class _ColaScreenState extends State<ColaScreen> {
   /// El toque abre el detalle de siempre.
   Widget _filaFallidaOp(BuildContext context, Map<String, dynamic> op) {
     final estado = '${op['estado']}';
+    // 1.53 (D7-1): sin veredicto del servidor guardado,
+    // la op en revisión murió en este teléfono.
+    final sinVeredictoServidor =
+        '${op['resultado_servidor'] ?? ''}'.isEmpty;
     final expl = explicacionOp(
         estado: estado,
         error: '${op['error'] ?? ''}',
         codigoError: '${op['codigo_error'] ?? ''}',
         hayInternet: _hayInternet,
         esDueno: _esDueno,
-        // 1.53 (D7-1): sin veredicto del servidor guardado,
-        // la op en revisión murió en este teléfono.
-        sinVeredictoServidor:
-            '${op['resultado_servidor'] ?? ''}'.isEmpty);
+        sinVeredictoServidor: sinVeredictoServidor);
     // 1.39 (GD-06): si la op es de dinero, la fila dice
     // de quién y cuánto ANTES del motivo: el contexto va
     // en la primera línea del subtítulo.
@@ -4680,7 +4699,35 @@ class _ColaScreenState extends State<ColaScreen> {
               // secundaria. El entrenador no resuelve
               // incidencias: su fila conserva solo
               // «Cancelar», como hasta hoy.
-              'necesita_revision' => _esDueno
+              // 1.53 (H-08, auditoría de la sección de sync):
+              // SIN veredicto del servidor la op nunca llegó
+              // al servidor — no hay incidencia que revisar y
+              // el texto de D7 manda reintentarla desde esta
+              // cola: «Reintentar» es la acción primaria para
+              // AMBOS roles (_reenviar ya acepta el estado y
+              // avisoNoReenviarOp no bloquea el caso). CON
+              // veredicto manda HB01R-01: se decide en
+              // Incidencias y la fila no cambia.
+              'necesita_revision' => sinVeredictoServidor
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () => _reenviar(op),
+                          child: const Text('Reintentar',
+                              style: TextStyle(
+                                  color: AppColores.naranja,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              _cancelar('${op['op_uuid']}', '${op['tipo']}'),
+                          child: const Text('Cancelar',
+                              style: TextStyle(color: AppColores.error)),
+                        ),
+                      ],
+                    )
+                  : _esDueno
                   ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -5007,7 +5054,14 @@ class _ColaScreenState extends State<ColaScreen> {
     // conserva «Cancelar» y el detalle.
     final puedeReintentar = esError ||
         (estado == 'rechazada' &&
-            !esDescarteDefinitivoDueno('${op['error'] ?? ''}'));
+            !esDescarteDefinitivoDueno('${op['error'] ?? ''}')) ||
+        // 1.53 (H-08): en revisión SIN veredicto del servidor
+        // la op nunca llegó al servidor y el texto de D7 manda
+        // reintentarla desde esta cola — HB01R-01 solo cubre
+        // las que SÍ traen veredicto (se deciden en
+        // Incidencias).
+        (estado == 'necesita_revision' &&
+            '${op['resultado_servidor'] ?? ''}'.isEmpty);
     // v1.0.14: tiempo relativo para saber hace cuánto espera
     // G41 (C2): para 'enviada' manda el sello de
     // envío — textoEdadOpCola dice los dos tiempos.
