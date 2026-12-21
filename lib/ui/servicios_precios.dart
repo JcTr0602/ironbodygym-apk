@@ -704,27 +704,23 @@ class _ServiciosPreciosScreenState
         children: [
           Text(titulo, style: AppTexto.subtitulo),
           const SizedBox(height: AppEspacio.sm),
-          // Ítem 7: precio por (producto, método), con los
-          // campos de moneda del kit (D3).
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _campoPrecioMetodo(stem, 'efectivo')),
-              const SizedBox(width: AppEspacio.sm),
-              Expanded(
-                  child: _campoPrecioMetodo(stem, 'transferencia')),
-            ],
-          ),
-          // 1.30 D5 (UI130-17): los interruptores van a lo
-          // ancho, uno por línea (antes dos apretados en una
-          // fila, con la etiqueta cortada). Cada uno lleva su
-          // Material transparente: dentro de una Tarjeta sin
-          // onTap (que no crea Material), la tinta del
-          // ListTile caería en un ancestro lejano y Flutter
-          // avisa de que el fondo/la tinta serían invisibles.
+          // 20×20 T2 · m087-03 + m090b-01: cada método va
+          // como BLOQUE — su interruptor junto a su campo —
+          // y el campo del método APAGADO se pliega (el
+          // interruptor queda a la vista para encenderlo;
+          // el campo sin método activo era espacio muerto
+          // permanente). Antes: los dos campos en una fila
+          // arriba y los dos interruptores a lo ancho
+          // debajo, separados de su campo y repitiendo el
+          // método. (1.30 D5: el Material transparente de
+          // cada interruptor se conserva en _switchMetodo.)
           _switchMetodo(stem, 'efectivo', 'Cobrar en efectivo'),
+          if (_activoMet['${stem}_efectivo']!)
+            _campoPrecioMetodo(stem, 'efectivo'),
           _switchMetodo(
               stem, 'transferencia', 'Cobrar por transferencia'),
+          if (_activoMet['${stem}_transferencia']!)
+            _campoPrecioMetodo(stem, 'transferencia'),
           // F2B-12: ambos métodos apagados = invendible, y se
           // anuncia EN la tarjeta, no al final de la pantalla.
           if (!_activoMet['${stem}_efectivo']! &&
@@ -827,15 +823,25 @@ class _ServiciosPreciosScreenState
           ),
         ),
         const SizedBox(height: AppEspacio.sm),
-        Text(
-          'Agua en 0 = precio sin fijar (no se puede vender suelta). '
-          'Comisión en 0 = sin comisión. La comisión se paga con la '
-          'nómina del mes. Apagar ambos métodos de un producto lo '
-          'deja invendible (la Cuenta a la Casa no se afecta).',
-          // DES-TI-07: el pie habla con el color de la casa,
-          // no con un gris crudo.
-          style: AppTexto.metadato
-              .copyWith(color: AppColores.textoSecundario(context)),
+        // 20×20 T2 · m091-02: el pie de ayuda va PLEGADO
+        // (la ayuda ocasional no ocupa pie permanente; el
+        // aviso CRÍTICO de invendible ya vive en su tarjeta
+        // por F2B-12, no mezclado aquí).
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: EdgeInsets.zero,
+          title: const Text('Ayuda: precios en 0 y métodos',
+              style: AppTexto.secundario),
+          children: [
+            Text(
+              'Agua en 0 = precio sin fijar (no se puede vender suelta). '
+              'Comisión en 0 = sin comisión. La comisión se paga con la '
+              'nómina del mes. Apagar ambos métodos de un producto lo '
+              'deja invendible (la Cuenta a la Casa no se afecta).',
+              style: AppTexto.metadato
+                  .copyWith(color: AppColores.textoSecundario(context)),
+            ),
+          ],
         ),
       ],
     );
