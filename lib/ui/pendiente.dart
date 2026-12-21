@@ -751,6 +751,15 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // re-derivan los ids vivos y el día se filtra a los que
     // SIGUEN pendientes; el diálogo de abajo ya enseña el
     // total filtrado, no el de la foto.
+    // 20×20 T3 · S01-255: la foto que el dueño TOCÓ
+    // (conteo y total), para que el diálogo pueda decir
+    // que la re-derivación cambió la cifra — hoy enseñaba
+    // el total nuevo sin explicar nada.
+    final pagosFoto = dia.pagos.length;
+    final totalFoto = dia.pagos.isEmpty
+        ? 0.0
+        : dia.totalPorMoneda(dia.pagos.first.moneda);
+    var cambioAlComprobar = false;
     if (tidBloqueo != null) {
       final frescos =
           await idsPendientesEntrega(trainerId: tidBloqueo);
@@ -771,6 +780,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
         return;
       }
       if (filtrados.length != dia.pagos.length) {
+        cambioAlComprobar = true;
         dia = PendienteDia(fecha: dia.fecha, pagos: filtrados);
       }
     }
@@ -855,10 +865,6 @@ class _PendienteScreenState extends State<PendienteScreen> {
           '${fmtMonto(oficialCent / 100)} $monV → cobrado '
           '${fmtMonto(cobradoCent / 100)} $monV');
     }
-    final textoModificados = lineasModificados.isEmpty
-        ? ''
-        : '\n\n⚠️ Ventas con precio modificado en este grupo:\n'
-            '${lineasModificados.join('\n')}';
     // P-GES-20 (1.48): los ids de ADELANTOS se derivan ANTES del
     // diálogo y quedan congelados para la op (antes se releían
     // tras confirmar, fuera del total confirmado).
@@ -871,10 +877,43 @@ class _PendienteScreenState extends State<PendienteScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Confirmar recibido de $nombre'),
-        content: Text(
-            '¿Confirmas que recibiste $textoMontos de $nombre?\n\n'
-            '$etiqueta'
-            '$textoModificados'),
+        // 20×20 T3 · S01-256 + S01-255: el momento de
+        // firma ya no es un único Text plano — el importe
+        // MANDA (titular), cada dato va en su línea y, si
+        // la re-derivación filtró pagos, el diálogo dice
+        // que la cifra cambió respecto a la tarjeta tocada
+        // (la cifra a confirmar sigue siendo la filtrada).
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(textoMontos,
+                style: Theme.of(ctx)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: AppEspacio.xs),
+            Text('¿Confirmas que recibiste este importe de '
+                '$nombre?'),
+            if (etiqueta.isNotEmpty) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text(etiqueta),
+            ],
+            if (cambioAlComprobar) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text('Cambió al comprobar: la tarjeta traía '
+                  '${fmtMonto(totalFoto)} $moneda en $pagosFoto '
+                  'pagos; quedan ${dia.pagos.length} vivos por '
+                  '$textoMontos.'),
+            ],
+            if (lineasModificados.isNotEmpty) ...[
+              const SizedBox(height: AppEspacio.sm),
+              const Text(
+                  '⚠️ Ventas con precio modificado en este grupo:'),
+              for (final l in lineasModificados) Text(l),
+            ],
+          ],
+        ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -1339,8 +1378,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // liquidación): mientras la op siga en el teléfono.
     mostrarAvisoLiquidacionConDeshacer(
       ScaffoldMessenger.of(context),
-      mensaje: 'Recibido de ${ent.nombre} confirmado '
-          '(se aplicará al sincronizar)',
+      // 20×20 T3 · S01-266: el aviso del cobro total dice
+      // monto y moneda; fuera el «(se aplicará al
+      // sincronizar)» de jerga.
+      mensaje: 'Recibido de ${ent.nombre}: '
+          '${fmtMonto(esperado)} CUP confirmados',
       liqId: liqIdTotal,
       alDeshacer: () async {
         if (mounted) await _cargar();
