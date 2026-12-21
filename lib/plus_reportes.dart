@@ -323,6 +323,13 @@ class ReportePlus {
   final String nombre;
   final String telefono;
   final double monto;
+
+  /// 20×20 T2 · M13-03: el importe llegó ausente o
+  /// ilegible en la respuesta (ninguna clave del contrato
+  /// trajo un número legible): [monto] vale 0 por relleno,
+  /// no es un dato. La tarjeta lo salta como error visible
+  /// en vez de afirmar «0 CUP» de un pago que se decide.
+  final bool montoIlegible;
   final String referencia;
   final String banco;
   final String movilOrigen;
@@ -413,6 +420,7 @@ class ReportePlus {
     required this.nombre,
     required this.telefono,
     required this.monto,
+    this.montoIlegible = false,
     required this.referencia,
     required this.banco,
     required this.movilOrigen,
@@ -509,14 +517,19 @@ class ReportePlus {
     final mesesParse = mesesRaw is num
         ? mesesRaw.toInt()
         : int.tryParse('${mesesRaw ?? ''}') ?? 1;
+    // M13-03: el importe legible o NADA — caer a 0 sin
+    // marcarlo convertía una respuesta rota en un «0 CUP»
+    // afirmado en la tarjeta.
+    final montoLegible = montoRaw is num
+        ? montoRaw.toDouble()
+        : double.tryParse('${montoRaw ?? ''}');
     return ReportePlus(
       id: id,
       invitadoId: invitadoId,
       nombre: '${j['nombre'] ?? 'Invitado'}',
       telefono: '${j['telefono'] ?? ''}',
-      monto: montoRaw is num
-          ? montoRaw.toDouble()
-          : double.tryParse('$montoRaw') ?? 0,
+      monto: montoLegible ?? 0,
+      montoIlegible: montoLegible == null,
       referencia: '${j['referencia'] ?? ''}',
       banco: '${j['banco'] ?? ''}',
       movilOrigen: '${j['movil_origen'] ?? ''}',

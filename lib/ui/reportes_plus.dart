@@ -1191,9 +1191,16 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             // suya — decidir es mirar primero cuánto es.
             Text(r.nombre, style: AppTexto.titulo),
             const SizedBox(height: AppEspacio.xs),
-            Text('${fmtMonto(r.monto)} CUP',
-                style: AppTexto.displayPequeno
-                    .copyWith(color: AppColores.naranja)),
+            // M13-03: sin importe legible, el héroe de la
+            // tarjeta es el error, no un «0 CUP» inventado.
+            if (r.montoIlegible)
+              Text('Importe no legible en el reporte',
+                  style: AppTexto.displayPequeno
+                      .copyWith(color: AppColores.alerta))
+            else
+              Text('${fmtMonto(r.monto)} CUP',
+                  style: AppTexto.displayPequeno
+                      .copyWith(color: AppColores.naranja)),
             const SizedBox(height: AppEspacio.xs),
             // PLUS-IMPL-5: el TIPO de la operación y el
             // historial del invitado, de un vistazo — una
