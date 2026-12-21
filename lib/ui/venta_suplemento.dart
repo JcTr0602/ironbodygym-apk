@@ -160,6 +160,14 @@ class _VentaSuplementoScreenState
   // su espera.
   int? _stockVigenteState;
   bool _eligiendoCliente = false;
+  // 20×20 T3 · m034-01: precio oficial VIGENTE adoptado en
+  // la propia pantalla cuando cambia con ella abierta —
+  // los getters de oficial/moneda leen primero este
+  // relevo y solo si es null, la foto del widget. Antes el
+  // cambio obligaba a cerrar y reabrir la venta perdiendo
+  // el formulario entero.
+  double? _precioOficialVigente;
+  String? _monedaSupVigente;
   // (1.36 H-A2 136-754) bandera de confirmación desde el
   // PRIMER toque: cubre permiso, pre-chequeo de stock, vista
   // previa y aviso de duplicado — los awaits previos a
@@ -206,15 +214,21 @@ class _VentaSuplementoScreenState
   }
 
   // F2B-01: mismo precio visible que la ficha (oficial → legado).
+  // 20×20 T3 · m034-01: manda el vigente adoptado si lo hay.
   double get _precioOficial =>
-      precioVisibleSuplemento(widget.suplemento).precio ?? 0;
+      _precioOficialVigente ??
+      precioVisibleSuplemento(widget.suplemento).precio ??
+      0;
 
   bool get _sinPrecioVisible =>
+      _precioOficialVigente == null &&
       precioVisibleSuplemento(widget.suplemento).precio == null;
 
   /// v1.4.6: moneda en la que está expresado el precio oficial
   /// del suplemento (fallback 'CUP').
-  String get _monedaSuplemento => LocalDb.monedaDe(widget.suplemento);
+  /// 20×20 T3 · m034-01: manda la vigente adoptada si la hay.
+  String get _monedaSuplemento =>
+      _monedaSupVigente ?? LocalDb.monedaDe(widget.suplemento);
 
   /// v1.4.6: precio oficial convertido a la moneda [m] de la venta.
   /// El oficial vive en la moneda del suplemento: si esta es USD se
@@ -531,7 +545,11 @@ class _VentaSuplementoScreenState
   /// comparaba contra el precio retirado. Devuelve null si no se
   /// pudo releer (sin fila en el espejo: manda la foto, como en
   /// _stockVigente).
-  Future<bool?> _precioOficialCambio() async {
+  /// 20×20 T3 · m034-01: la comparación es contra el oficial
+  /// EFECTIVO (el vigente adoptado si lo hay, si no la foto)
+  /// y devuelve la FILA FRESCA cuando hay cambio, para que
+  /// el llamador pueda adoptarla sin cerrar la pantalla.
+  Future<Map<String, dynamic>?> _filaFrescaSiPrecioCambio() async {
     final sid = (widget.suplemento['id'] as num?)?.toInt();
     if (sid == null) return null;
     final filas =
@@ -539,14 +557,43 @@ class _VentaSuplementoScreenState
     if (filas.isEmpty) return null;
     final fresco = filas.first;
     final precioFresco = precioVisibleSuplemento(fresco).precio;
-    final precioFoto = precioVisibleSuplemento(widget.suplemento).precio;
-    if ((precioFresco == null) != (precioFoto == null)) return true;
-    if (precioFresco != null &&
-        precioFoto != null &&
-        (precioFresco * 100).round() != (precioFoto * 100).round()) {
-      return true;
+    final precioEfectivo = _precioOficialVigente ??
+        precioVisibleSuplemento(widget.suplemento).precio;
+    if ((precioFresco == null) != (precioEfectivo == null)) {
+      return fresco;
     }
-    return LocalDb.monedaDe(fresco) != LocalDb.monedaDe(widget.suplemento);
+    if (precioFresco != null &&
+        precioEfectivo != null &&
+        (precioFresco * 100).round() != (precioEfectivo * 100).round()) {
+      return fresco;
+    }
+    return LocalDb.monedaDe(fresco) != _monedaSuplemento ? fresco : null;
+  }
+
+  /// 20×20 T3 · m034-01: adopta el precio oficial fresco
+  /// SIN cerrar la venta: el formulario (comprador,
+  /// cantidad, nota) queda intacto. El campo de precio se
+  /// re-siembra con el oficial nuevo SOLO si aún llevaba
+  /// el oficial anterior (nadie lo había personalizado);
+  /// un precio tecleado a mano se conserva y la nota de
+  /// precio se juzgará contra el oficial nuevo.
+  void _adoptarPrecioFresco(Map<String, dynamic> fresco) {
+    final refAnterior = _oficialEnMoneda;
+    final pCampo =
+        double.tryParse(_precio.text.trim().replaceAll(',', '.'));
+    final campoEraElOficial = pCampo != null &&
+        refAnterior != null &&
+        !precioDifiereEnCentavos(pCampo, refAnterior);
+    setState(() {
+      _precioOficialVigente =
+          precioVisibleSuplemento(fresco).precio;
+      _monedaSupVigente = LocalDb.monedaDe(fresco);
+      if (campoEraElOficial) {
+        final nuevoRef = _oficialEnMoneda;
+        _precio.text =
+            nuevoRef == null ? '' : fmtMontoEditable(nuevoRef);
+      }
+    });
   }
 
   Future<void> _confirmar() async {
@@ -579,18 +626,27 @@ class _VentaSuplementoScreenState
     // del widget (ver _stockVigente).
     // 1.49 DIN2-4-06 (a): el precio oficial también se relee al
     // confirmar — si cambió con la pantalla abierta, no se vende
-    // contra la referencia retirada: se avisa y se sale (la
-    // pantalla se reabre con el precio vigente).
-    if (await _precioOficialCambio() == true) {
-      await DialogoApp.confirmar(context,
+    // contra la referencia retirada.
+    // 20×20 T3 · m034-01: ya no se obliga a cerrar y reabrir
+    // perdiendo el formulario: se ofrece ADOPTAR el precio
+    // vigente aquí mismo (el formulario queda intacto) y la
+    // validación sigue con el oficial nuevo; si el usuario
+    // no lo adopta, la venta no sale pero la pantalla y lo
+    // tecleado quedan como estaban.
+    final fresca = await _filaFrescaSiPrecioCambio();
+    if (fresca != null) {
+      final precioNuevo = precioVisibleSuplemento(fresca).precio;
+      final adoptar = await DialogoApp.confirmar(context,
           titulo: 'El precio cambió',
           mensaje: 'El precio oficial de este suplemento cambió '
-              'mientras tenías la pantalla abierta. Cierra y '
-              'vuelve a abrir la venta para vender con el precio '
-              'vigente.',
-          aceptar: 'Entendido',
-          cancelar: '');
-      return null;
+              'mientras tenías la pantalla abierta: ahora es '
+              '${precioNuevo == null ? 'sin precio visible' : '${fmtMonto(precioNuevo)} ${LocalDb.monedaDe(fresca)}'}. '
+              'Puedes seguir aquí con el precio vigente, sin '
+              'cerrar la venta.',
+          aceptar: 'Usar el precio vigente',
+          cancelar: 'Ahora no');
+      if (adoptar != true || !mounted) return null;
+      _adoptarPrecioFresco(fresca);
     }
     final stockActual = await _stockVigente();
     if (_cantidad < 1 || _cantidad > stockActual) {
@@ -636,6 +692,58 @@ class _VentaSuplementoScreenState
     return precio;
   }
 
+  /// 20×20 T3 · m035-01: los problemas CORREGIBLES del
+  /// formulario de venta, juzgados TODOS a la vez. Antes
+  /// aparecían en serie — un diálogo por confirmar — y
+  /// corregir uno destapaba el siguiente. No sustituye a
+  /// la cadena de validación: con dos o más problemas se
+  /// enseñan juntos y se vuelve al formulario; con cero o
+  /// uno, el flujo sigue su cadena de siempre (que además
+  /// juzga lo que depende del mundo: precio oficial que
+  /// cambió, comprador que dejó de estar activo).
+  Future<List<String>> _problemasCorregiblesVenta() async {
+    final problemas = <String>[];
+    final stockActual = await _stockVigente();
+    if (_cantidad < 1) {
+      problemas.add('Indica una cantidad mayor que 0.');
+    } else if (_cantidad > stockActual) {
+      problemas.add('Solo quedan $stockActual en stock.');
+    }
+    final precio =
+        double.tryParse(_precio.text.trim().replaceAll(',', '.'));
+    if (precio == null || !precio.isFinite || precio <= 0) {
+      problemas.add('Indica un precio de venta mayor que 0.');
+    }
+    final tasa = _tasaUsd;
+    if (tasa == null || tasa <= 0 || !tasa.isFinite) {
+      problemas.add(_moneda == 'CUP'
+          ? 'Indica a cuántos CUP equivale 1 USD para esta venta.'
+          : 'Falta la tasa del día para valorar la venta en USD.');
+    } else if (_oficialEnMoneda == null) {
+      problemas.add('No se pudo convertir el precio oficial '
+          'a $_moneda sin una tasa válida.');
+    }
+    if (_tipoComprador == 'cliente' && _clienteId == null) {
+      problemas.add('Elige el cliente del gym que compra.');
+    }
+    if (_tipoComprador == 'externo_nombre' &&
+        _compradorNombre.text.trim().isEmpty) {
+      problemas.add('Escribe el nombre del comprador externo.');
+    }
+    final esFiadoAhora = _esFiado && _tipoComprador == 'cliente';
+    if (!esFiadoAhora && _metodoPago == null) {
+      problemas
+          .add('Elige si pagó en efectivo o por transferencia.');
+    }
+    if (_precioDifiere &&
+        !AuthService().isOwner &&
+        _notaPrecio.text.trim().length < 5) {
+      problemas.add('Escribe la nota de precio (mín. 5 '
+          'caracteres): vendes a un precio distinto al oficial.');
+    }
+    return problemas;
+  }
+
   Future<void> _confirmarFlujo() async {
     // v1.3.1: guarda de reentrada (evita venta duplicada).
     if (_guardando) return;
@@ -649,6 +757,20 @@ class _VentaSuplementoScreenState
       return;
     }
     if (!mounted) return;
+    // 20×20 T3 · m035-01: con DOS O MÁS problemas
+    // corregibles, un solo aviso los nombra todos y se
+    // vuelve al formulario (antes: un diálogo por intento).
+    final problemas = await _problemasCorregiblesVenta();
+    if (!mounted) return;
+    if (problemas.length >= 2) {
+      await DialogoApp.confirmar(context,
+          titulo: 'Revisa la venta',
+          mensaje: 'Antes de confirmar, corrige:\n\n'
+              '• ${problemas.join('\n• ')}',
+          aceptar: 'Entendido',
+          cancelar: '');
+      return;
+    }
     // A8d-10: stock/precio/tasa, compartidos con el flujo
     // de inscripción (ver _validarStockPrecioTasa).
     final precio = await _validarStockPrecioTasa();
