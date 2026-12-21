@@ -179,6 +179,18 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     if (mounted) _cargar();
   }
 
+  @override
+  void dispose() {
+    // m041a-01 (cierre de la verificación del tramo):
+    // la baja del listener vive AQUÍ, en el State que lo
+    // registró — el commit original la dejó por error en
+    // el dispose del diálogo de pedir adelanto, donde ni
+    // el campo ni el handler existen y el árbol no
+    // compilaba.
+    widget.refresco?.removeListener(_alRefrescoExterno);
+    super.dispose();
+  }
+
   /// P-GES-33 (GES-195 A-05/A-06/B-07): la identidad se
   /// resuelve de UNA sola lectura de `usuarios_apk` por
   /// carga. Antes había CUATRO resolvedores (id, username,
@@ -2353,7 +2365,6 @@ class _DialogoPedirAdelantoState extends State<_DialogoPedirAdelanto> {
 
   @override
   void dispose() {
-    widget.refresco?.removeListener(_alRefrescoExterno);
     _montoCtrl.dispose();
     _motivoCtrl.dispose();
     super.dispose();
