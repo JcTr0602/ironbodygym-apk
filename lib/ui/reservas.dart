@@ -81,7 +81,13 @@ class ReservaVista {
     required this.clienteNombre,
     required this.suplementoId,
     required this.suplementoNombre,
-    this.suplementoEnEspejo = true,
+    // 20×20 T5 · m110-03: el default es FAIL-CLOSED —
+    // quien no declara si el suplemento vive en el
+    // espejo no habilita Confirmar/Cobrar (antes el
+    // default true los habilitaba sin saberlo). La
+    // construcción real (_vistaReserva) lo pasa
+    // siempre explícito.
+    this.suplementoEnEspejo = false,
     required this.cantidad,
     required this.precioUnitario,
     required this.precioVigente,
@@ -1240,6 +1246,17 @@ class _ReservasScreenState extends State<ReservasScreen> {
     // 1.36 H-C2 (136-744): marca al abrir la acción.
     if (!_abrirAccionReserva(r.id)) return;
     try {
+      // 20×20 T5 · m116-03: Rechazar y Cancelar llevan
+      // el MISMO guard de vencimiento que Confirmar y
+      // Cobrar — accionar sobre una vencida encolaba
+      // una op inútil contra una reserva que el
+      // servidor ya expiró.
+      if (r.estadoEfectivo(ahoraUtcReal()) == 'vencida') {
+        mostrarSnack(context,
+            'Esta reserva ya venció: el servidor la expira sola, no hay nada que rechazar.',
+            significado: SignificadoChip.alerta);
+        return;
+      }
       // 1.29 (Oleada 4, barrido): el diálogo vive en un
       // StatefulWidget dueño de su controlador
       // (_DialogoRechazarReserva). Antes se creaba aquí y se
@@ -1278,6 +1295,14 @@ class _ReservasScreenState extends State<ReservasScreen> {
     // 1.36 H-C2 (136-744): marca al abrir la acción.
     if (!_abrirAccionReserva(r.id)) return;
     try {
+      // 20×20 T5 · m116-03: el guard de vencimiento,
+      // también al cancelar.
+      if (r.estadoEfectivo(ahoraUtcReal()) == 'vencida') {
+        mostrarSnack(context,
+            'Esta reserva ya venció: el servidor la expira sola, no hay nada que cancelar.',
+            significado: SignificadoChip.alerta);
+        return;
+      }
       final ok = await DialogoApp.confirmar(
         context,
         titulo: 'Cancelar reserva',

@@ -19,6 +19,9 @@ ReservaVista _vista({
       clienteNombre: 'Ana',
       suplementoId: 3,
       suplementoNombre: 'Creatina',
+      // 20×20 T5 · m110-03: default fail-closed; la
+      // fixture vive en el espejo y lo declara.
+      suplementoEnEspejo: true,
       cantidad: 1,
       precioUnitario: precioUnitario,
       precioVigente: precioVigente,

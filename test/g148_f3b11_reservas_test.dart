@@ -20,6 +20,10 @@ ReservaVista _reserva({required String estado}) => ReservaVista(
       clienteNombre: 'Cliente Ancla',
       suplementoId: 5,
       suplementoNombre: 'Proteína X',
+      // 20×20 T5 · m110-03: el default de ReservaVista
+      // es fail-closed (false); la reserva de este test
+      // SÍ vive en el espejo y lo declara.
+      suplementoEnEspejo: true,
       cantidad: 2,
       precioUnitario: 100,
       precioVigente: 100,
