@@ -1349,18 +1349,34 @@ class _ActividadScreenState extends State<ActividadScreen>
     }
     // v1.3.3: fusión híbrida — ops locales aún no aplicadas.
     // ACT-IMPL-3: la consulta trae también 'enviada' (fila
-    // visible mientras el feed la publica: E7) y 'rechazada'
-    // (solo alimenta las llaves de pendiente, como hoy); la
+    // visible mientras el feed la publica: E7); la
     // deduplicación contra el feed va por op_uuid y, sin él,
     // por la llave aproximada — nunca se descartan filas DEL
-    // FEED, solo copias en cola.
+    // FEED, solo copias en cola. ACT-153 P-06: la rechazada
+    // gana fila propia. ACT-153 R-03: la ventana de
+    // terminales — las rechazadas se acotan a las 100 más
+    // recientes: son un estado terminal que solo puede
+    // crecer (cada rechazo histórico quedaba en la lista
+    // para siempre y cada carga pagaba su fila); su
+    // superficie canónica es el panel de sincronización,
+    // que lee la cola directamente y las enseña todas. Los
+    // estados vivos (pendiente/error/necesita_revision/
+    // enviada) NUNCA se acotan: son trabajo por hacer.
     _colaParcial = false;
     try {
       final db = await LocalDb.instance.db;
-      final opsPend = await db.query('ops_queue',
-          where: "estado IN ('pendiente', 'error',"
-              " 'necesita_revision', 'enviada', 'rechazada')",
-          orderBy: 'creada_ts DESC');
+      // (La lista de sqflite no admite addAll: se compone
+      // una nueva con las dos consultas.)
+      final opsPend = <Map<String, Object?>>[
+        ...await db.query('ops_queue',
+            where: "estado IN ('pendiente', 'error',"
+                " 'necesita_revision', 'enviada')",
+            orderBy: 'creada_ts DESC'),
+        ...await db.query('ops_queue',
+            where: "estado = 'rechazada'",
+            orderBy: 'creada_ts DESC',
+            limit: 100),
+      ];
       // 1.39 (G11-01, BLOQUEANTE): el actor de cada op en cola
       // sale de la identidad persistida de LA OP (firma de texto
       // del payload, o su columna telegram_id resuelta contra
@@ -1368,21 +1384,27 @@ class _ActividadScreenState extends State<ActividadScreen>
       // sesión abierta: en un teléfono compartido, un cobro de
       // Gabriel salía como de Duany o de Jc — también en el
       // recibo de WhatsApp, que imprime este actor.
+      // ACT-153 R-03: el directorio de usuarios y los
+      // precios solo alimentan la fusión de la cola: sin
+      // ops, no se leen (antes se leían en cada carga,
+      // también en la vista sin nada pendiente).
       final nombresPorTid = <int, String>{};
-      try {
-        final rawUsuarios = await LocalDb.instance.getMeta('usuarios_apk');
-        if (rawUsuarios != null && rawUsuarios.isNotEmpty) {
-          for (final u in jsonDecode(rawUsuarios) as List) {
-            final m = Map<String, dynamic>.from(u as Map);
-            final tid = (m['telegram_id'] as num?)?.toInt() ??
-                int.tryParse('${m['telegram_id'] ?? ''}');
-            final nombre = '${m['nombre'] ?? m['username'] ?? ''}'.trim();
-            if (tid != null && nombre.isNotEmpty) {
-              nombresPorTid[tid] = nombre;
+      if (opsPend.isNotEmpty) {
+        try {
+          final rawUsuarios = await LocalDb.instance.getMeta('usuarios_apk');
+          if (rawUsuarios != null && rawUsuarios.isNotEmpty) {
+            for (final u in jsonDecode(rawUsuarios) as List) {
+              final m = Map<String, dynamic>.from(u as Map);
+              final tid = (m['telegram_id'] as num?)?.toInt() ??
+                  int.tryParse('${m['telegram_id'] ?? ''}');
+              final nombre = '${m['nombre'] ?? m['username'] ?? ''}'.trim();
+              if (tid != null && nombre.isNotEmpty) {
+                nombresPorTid[tid] = nombre;
+              }
             }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
       // v1.3.5 (Fase 1, C4): set en memoria de ops no
       // confirmadas. PROHIBIDO consultar ops_queue por
       // tarjeta (N+1); se resuelve aquí una sola vez por
@@ -1395,11 +1417,77 @@ class _ActividadScreenState extends State<ActividadScreen>
       // prepase y las rechazadas no añaden ninguna.
       // ACT-IMPL-18: los precios se leen UNA vez para toda
       // la cola (antes, montoCobradoCupOp los releía por op).
+      // ACT-153 R-03: solo si hay cola que valorar.
       Map<String, double>? preciosCola;
-      try {
-        preciosCola = await preciosVigentes();
-      } catch (_) {
-        preciosCola = null;
+      if (opsPend.isNotEmpty) {
+        try {
+          preciosCola = await preciosVigentes();
+        } catch (_) {
+          preciosCola = null;
+        }
+      }
+      // ACT-153 R-03: la precarga de la valoración en lote —
+      // los ids de cliente de toda la cola (el directo y el
+      // de la rama compuesta) y las ventas de los saldos de
+      // fiado se resuelven con DOS lecturas del espejo antes
+      // del prepase; la valoración deja de leer el espejo
+      // por op. Si una lectura falla, su precarga queda null
+      // y la valoración cae a la lectura por op de siempre
+      // (degradación sin cambio de resultados).
+      Set<int>? casasCola;
+      Map<int, Map<String, dynamic>>? ventasCola;
+      if (opsPend.isNotEmpty) {
+        final idsClientes = <int>{};
+        final idsVentas = <int>{};
+        for (final op in opsPend) {
+          Map<String, dynamic> payloadP = {};
+          try {
+            payloadP =
+                jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+          } catch (_) {}
+          for (final crudo in [
+            payloadP['cliente_id'],
+            if (payloadP['cliente'] is Map)
+              (payloadP['cliente'] as Map)['cliente_id'],
+          ]) {
+            final id = crudo is num
+                ? crudo.toInt()
+                : int.tryParse('${crudo ?? ''}');
+            if (id != null && id > 0) idsClientes.add(id);
+          }
+          if ('${op['tipo'] ?? ''}' == 'saldar_fiado_suplemento') {
+            final vid = (payloadP['venta_id'] as num?)?.toInt();
+            if (vid != null) idsVentas.add(vid);
+          }
+        }
+        if (idsClientes.isNotEmpty) {
+          try {
+            final filasC = await LocalDb.instance
+                .mirrorPorIds('clientes', idsClientes.toList());
+            casasCola = {
+              for (final f in filasC)
+                if (f['cuenta_casa'] == 1 || f['cuenta_casa'] == true)
+                  (f['id'] as num).toInt(),
+            };
+          } catch (_) {
+            casasCola = null;
+          }
+        } else {
+          casasCola = <int>{};
+        }
+        if (idsVentas.isNotEmpty) {
+          try {
+            final filasV = await LocalDb.instance
+                .mirrorPorIds('ventas_suplementos', idsVentas.toList());
+            ventasCola = {
+              for (final f in filasV) (f['id'] as num).toInt(): f,
+            };
+          } catch (_) {
+            ventasCola = null;
+          }
+        } else {
+          ventasCola = <int, Map<String, dynamic>>{};
+        }
       }
       // AUD-ACT-152 A-01: PRE-PASE de la fusión — cada op
       // se decodifica y se VALORA (montos) ANTES de
@@ -1431,7 +1519,9 @@ class _ActividadScreenState extends State<ActividadScreen>
           } catch (_) {}
           final cidOp = _clienteIdDePayload(payload);
           final cup = preciosCola != null
-              ? await montoCobradoCupOpConPrecios(op, preciosCola)
+              ? await montoCobradoCupOpConPrecios(op, preciosCola,
+                  casasPrecargadas: casasCola,
+                  ventasPrecargadas: ventasCola)
               : await montoCobradoCupOp(op);
           final usd = montoCobradoUsdOp(op);
           final diaOp = fechaNegocioHabana('${op['creada_ts'] ?? ''}');

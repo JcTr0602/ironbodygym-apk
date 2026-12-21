@@ -2336,8 +2336,23 @@ Future<double> montoCobradoCupOp(Map<String, dynamic> op) async {
 /// leídos: quien valora MUCHAS ops seguidas (la fusión de
 /// Actividad) lee los precios UNA vez y los pasa, en vez de
 /// releerlos por op. Mismo cuerpo, mismos resultados.
+///
+/// ACT-153 R-03: la valoración EN LOTE — quien valora la
+/// cola entera puede precargar, con DOS lecturas del espejo,
+/// el conjunto de clientes Casa ([casasPrecargadas]) y las
+/// ventas a saldar ([ventasPrecargadas]) y pasarlo: la
+/// función deja de leer el espejo por op (antes: una lectura
+/// por cobro para la guarda Casa y una por saldo de fiado).
+/// Con el parámetro presente, la ausencia en el conjunto o
+/// en el mapa ES la respuesta (sin fila = no Casa / venta
+/// inexistente = 0), con la misma normalización de id que
+/// [_esCuentaCasaEspejo] (num o texto; ≤0 o ilegible = no).
+/// Sin el parámetro, el comportamiento de siempre: lectura
+/// por op. Los demás llamadores no cambian.
 Future<double> montoCobradoCupOpConPrecios(
-    Map<String, dynamic> op, Map<String, double> pr) async {
+    Map<String, dynamic> op, Map<String, double> pr,
+    {Set<int>? casasPrecargadas,
+    Map<int, Map<String, dynamic>>? ventasPrecargadas}) async {
   final tipo = '${op['tipo']}';
   Map<String, dynamic> payload;
   try {
@@ -2345,6 +2360,18 @@ Future<double> montoCobradoCupOpConPrecios(
         jsonDecode(op['payload'] as String) as Map<String, dynamic>;
   } catch (_) {
     return 0;
+  }
+
+  // R-03: la guarda Casa resuelta contra la precarga cuando
+  // viene; si no, la lectura por op de siempre.
+  Future<bool> esCasaDe(dynamic clienteId) async {
+    final precargadas = casasPrecargadas;
+    if (precargadas != null) {
+      final id =
+          clienteId is num ? clienteId.toInt() : int.tryParse('$clienteId');
+      return id != null && id > 0 && precargadas.contains(id);
+    }
+    return _esCuentaCasaEspejo(clienteId);
   }
 
   // 1.49 (A3a-11): la tarifa vive en _tarifaMensualidadOp
@@ -2370,7 +2397,7 @@ Future<double> montoCobradoCupOpConPrecios(
         (payload['monto'] as num?)?.toDouble(),
         payload['tipo_id'] as String?,
         esCasa: payload['casa'] == true ||
-            await _esCuentaCasaEspejo(payload['cliente_id']));
+            await esCasaDe(payload['cliente_id']));
   }
   if (tipo == 'inscribir') {
     // v1.3.9 (Bug 2): usar el método de pago del payload (fallback 'efectivo'
@@ -2387,7 +2414,7 @@ Future<double> montoCobradoCupOpConPrecios(
         esCasa: payload['cuenta_casa'] == 1 ||
             payload['cuenta_casa'] == true ||
             payload['casa'] == true ||
-            await _esCuentaCasaEspejo(payload['cliente_id']));
+            await esCasaDe(payload['cliente_id']));
   }
   if (tipo == 'pago_diario' || tipo == 'diario') {
     // B-10 (1.21): snapshot del payload antes que precio vigente.
@@ -2412,10 +2439,20 @@ Future<double> montoCobradoCupOpConPrecios(
     final ventaId = (payload['venta_id'] as num?)?.toInt();
     if (ventaId == null) return 0;
     try {
-      final filas = await LocalDb.instance
-          .mirrorPorIds('ventas_suplementos', [ventaId]);
-      if (filas.isEmpty) return 0;
-      final v = filas.first;
+      // ACT-153 R-03: con la precarga, la venta sale del
+      // mapa (ausente = sin fila = 0, como la lectura por
+      // op); sin ella, la lectura del espejo de siempre.
+      Map<String, dynamic>? v;
+      final precargadas = ventasPrecargadas;
+      if (precargadas != null) {
+        v = precargadas[ventaId];
+        if (v == null) return 0;
+      } else {
+        final filas = await LocalDb.instance
+            .mirrorPorIds('ventas_suplementos', [ventaId]);
+        if (filas.isEmpty) return 0;
+        v = filas.first;
+      }
       // (M2-A A9) monedaDe: ausente = CUP, como totalVentaCup —
       // la comparación exacta devolvía 0 para una venta legada
       // sin moneda que su gemela CUP sí valora.
@@ -2453,7 +2490,7 @@ Future<double> montoCobradoCupOpConPrecios(
               c['casa'] == true ||
               payload['cuenta_casa'] == 1 ||
               payload['cuenta_casa'] == true ||
-              await _esCuentaCasaEspejo(
+              await esCasaDe(
                   c['cliente_id'] ?? payload['cliente_id']));
     }
     final v = payload['venta'];
