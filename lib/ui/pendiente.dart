@@ -174,6 +174,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // le recogió y aún no se aplica a sus pagos.
   double _sinAplicarPropioCup = 0;
   double _sinAplicarPropioUsd = 0;
+  // 20×20 T3 · S01-252: la lectura del «recogido sin
+  // aplicar» propio FALLÓ en esta carga — sus ceros no
+  // son verdad y la vista lo dice (antes el catch era
+  // mudo: ni bitácora ni marca).
+  bool _sinAplicarFallo = false;
   // v1.3.0 (Pendiente v2): agrupado Entrenador > Días.
   List<EntrenadorPendiente> _entrenadores = [];
   List<Map<String, dynamic>> _crudos = [];
@@ -596,6 +601,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // aplicar» (lectura secundaria: si falla, no nace).
       var sinAplicarPropioCup = 0.0;
       var sinAplicarPropioUsd = 0.0;
+      var sinAplicarFalloCarga = false;
       if (tid != null) {
         try {
           // A5d-01: la lectura compartida del par de mapas
@@ -603,7 +609,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
           final propio = await recogidoSinAplicarDe(tid);
           sinAplicarPropioCup = propio.cup;
           sinAplicarPropioUsd = propio.usd;
-        } catch (_) {}
+        } catch (e) {
+          // 20×20 T3 · S01-252: bitácora y marca — el
+          // recogido es dinero y su cero no puede
+          // pintarse como verdad.
+          AppLog.error('ui', 'pendiente_sin_aplicar_fallo', d: '$e');
+          sinAplicarFalloCarga = true;
+        }
       }
       // Gemini: USD separado del CUP.
       final usd = await pendienteEntregaUsd(tid);
@@ -625,6 +637,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _suplementos = sups;
           _sinAplicarPropioCup = sinAplicarPropioCup;
           _sinAplicarPropioUsd = sinAplicarPropioUsd;
+          _sinAplicarFallo = sinAplicarFalloCarga;
           _totalUsd = usd;
           _totalAutoritativoCup = autCup;
           _ajusteNetoCup = ajusteCup.abs() > 0.01 ? ajusteCup : 0;
@@ -1770,7 +1783,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
         _servicios.isEmpty &&
         _suplementos.isEmpty &&
         _totalUsd <= 0 &&
-        !haySinAplicar) {
+        !haySinAplicar &&
+        // 20×20 T3 · S01-252: con la lectura del recogido
+        // fallida, el vacío «Sin pagos pendientes» sería
+        // una afirmación sin verificar.
+        !_sinAplicarFallo) {
       return ListView(
         padding:
             const EdgeInsets.symmetric(horizontal: AppEspacio.lg),
@@ -1789,6 +1806,20 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // antes todas las tarjetas y filas nacían en el primer
     // frame. Las secciones y su orden son los mismos.
     final secciones = <Widget>[
+        // 20×20 T3 · S01-252: el fallo de la lectura del
+        // recogido sin aplicar se anuncia en la propia
+        // vista (sus ceros no son verdad).
+        if (_sinAplicarFallo)
+          const Padding(
+            padding: EdgeInsets.only(bottom: AppEspacio.md),
+            child: Text(
+              'El recogido sin aplicar no se pudo leer en '
+              'esta carga: si recogiste algo que aún no se '
+              'aplicó, no aparecerá aquí hasta que se '
+              'pueda comprobar.',
+              style: AppTexto.secundario,
+            ),
+          ),
         if (_mens.isNotEmpty)
           _tarjetaConceptoPendiente(
             titulo: 'Mensualidades en efectivo',
