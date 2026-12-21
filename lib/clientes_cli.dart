@@ -288,7 +288,12 @@ BandaAtraso bandaAtraso(int diasAtraso) {
 /// Lee un campo de un snapshot triestado SIN inventar: campo
 /// ausente o fuente no verificada ⇒ `null` («sin verificar»),
 /// nunca un cero ni un «Inactivo» fabricado.
+/// 20×20 T3 · S-01: la promesa se CUMPLE en el código —
+/// antes no se comprobaba `verificada` y un valor de una
+/// fuente sin verificar se presentaba como real
+/// (lineaPlusSnapshot sí lo comprobaba).
 T? campoSnapshot<T>(EstadoFuente<Map<String, dynamic>> fuente, String campo) {
+  if (!fuente.verificada) return null;
   final datos = fuente.valor;
   if (datos == null || !datos.containsKey(campo)) return null;
   final v = datos[campo];

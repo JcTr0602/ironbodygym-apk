@@ -173,10 +173,18 @@ String tituloActividadCliente(ActividadCliente a) {
             ? 'Vale de premio: $sub'
             : 'Vale de premio registrado';
       }
-      // SL-X2 (G12-7): defecto de la casa — «Acción
-      // registrada», nunca la clave (como el traductor
-      // de SL-1).
-      return 'Acción registrada';
+      // SL-X2 (G12-7): defecto de la casa — nunca la
+      // clave cruda (como el traductor de SL-1).
+      // 20×20 T3 · F-06: el genérico distingue la
+      // FUENTE (sesión/vale/auditoría): filas de
+      // fuentes distintas ya no se titulan todas
+      // igual.
+      return switch (a.fuente) {
+        'sesion' => 'Sesión de entreno registrada',
+        'vale' => 'Vale de premio registrado',
+        'auditoria' => 'Acción de auditoría registrada',
+        _ => 'Acción registrada',
+      };
   }
 }
 
@@ -184,6 +192,12 @@ String tituloActividadCliente(ActividadCliente a) {
 /// lista blanca del servidor; cualquier otra clave que un
 /// día aparezca NO se pinta: la pantalla no inventa campos).
 /// Función pura.
+/// 20×20 T3 · F-02: el orden es PROTAGONISTA primero
+/// (rutina, duración, ejercicios, logro, premio, fecha,
+/// turno, entrenador, nota) y los metadatos técnicos
+/// (origen, versión, convertido el) al final, tras un
+/// separador; la nota va con tope de 140 caracteres en
+/// esta línea (entera en el detalle).
 String detalleActividadCliente(ActividadCliente a) {
   final d = a.detalle;
   final partes = <String>[];
@@ -192,40 +206,74 @@ String detalleActividadCliente(ActividadCliente a) {
     if (t.isNotEmpty && t != 'null') partes.add('$etiqueta: $t');
   }
 
-  agrega('Origen', d['origen']);
-  agrega('Versión de la app', d['app_version']);
-  agrega('Convertido el', d['convertido_en']);
+  // F-03: una fecha del detalle se normaliza (ISO/UTC
+  // del servidor → fecha de La Habana); si no parsea,
+  // se pinta tal cual (no se inventa otra).
+  String fechaDetalle(Object? v) {
+    final t = '${v ?? ''}'.trim();
+    if (t.isEmpty || t == 'null') return '';
+    final f = parseFecha(t);
+    return f == null ? t : fmtFechaHabana(f);
+  }
+
   agrega('Rutina', d['rutina']);
   final dur = (d['duracion_seg'] as num?)?.toInt();
   if (dur != null && dur > 0) {
-    partes.add('Duración: ${dur ~/ 60} min');
+    // F-01: una sesión de 1–59 s no es «0 min»: se dice
+    // en segundos.
+    partes.add(dur < 60
+        ? 'Duración: $dur s'
+        : 'Duración: ${dur ~/ 60} min');
   }
   final nEj = (d['ejercicios'] as num?)?.toInt();
-  if (nEj != null) {
+  // F-01: las filas en cero no aparecen (0 ejercicios).
+  if (nEj != null && nEj > 0) {
     partes.add(nEj == 1 ? '1 ejercicio' : '$nEj ejercicios');
   }
   agrega('Logro', d['logro']);
   final dias = (d['premio_dias'] as num?)?.toInt();
-  if (dias != null) {
+  // F-01: tampoco «Premio: 0 días».
+  if (dias != null && dias > 0) {
     partes.add(dias == 1 ? 'Premio: 1 día' : 'Premio: $dias días');
   }
   // 1.36 H-C3 (136-1002, GF-036): UNA sola línea de fecha,
   // con prioridad de `fecha_sesion` (la de la sesión) sobre
   // `fecha` (antes, si venían las dos, salían dos «Fecha:»).
-  final fechaSesion = '${d['fecha_sesion'] ?? ''}'.trim();
-  if (fechaSesion.isNotEmpty && fechaSesion != 'null') {
+  // F-03: normalizada como el resto de fechas.
+  final fechaSesion = fechaDetalle(d['fecha_sesion']);
+  if (fechaSesion.isNotEmpty) {
     partes.add('Fecha: $fechaSesion');
   } else {
-    agrega('Fecha', d['fecha']);
+    final f2 = fechaDetalle(d['fecha']);
+    if (f2.isNotEmpty) partes.add('Fecha: $f2');
   }
   agrega('Turno', d['turno']);
   // 1.36 H-C3 (136-1002, GF-036): el entrenador va por
   // NOMBRE; si solo hay id, se omite (el id crudo no le
   // dice nada a quien lee el detalle).
   agrega('Entrenador', d['entrenador_nombre']);
-  agrega('Nota', d['nota']);
+  // F-02: la nota, con tope en esta línea.
+  final nota = '${d['nota'] ?? ''}'.trim();
+  if (nota.isNotEmpty && nota != 'null') {
+    partes.add('Nota: ${nota.length > 140 ? '${nota.substring(0, 140)}…' : nota}');
+  }
   final actor = (a.actor ?? '').trim();
   if (actor.isNotEmpty) partes.add('Por: $actor');
+  // F-02: los metadatos técnicos cierran la línea, tras
+  // el protagonista.
+  final tecnicos = <String>[];
+  void agregaTec(String etiqueta, Object? v) {
+    final t = '${v ?? ''}'.trim();
+    if (t.isNotEmpty && t != 'null') tecnicos.add('$etiqueta: $t');
+  }
+
+  agregaTec('Origen', d['origen']);
+  agregaTec('Versión de la app', d['app_version']);
+  final conv = fechaDetalle(d['convertido_en']);
+  if (conv.isNotEmpty) tecnicos.add('Convertido el: $conv');
+  if (tecnicos.isNotEmpty) {
+    partes.add(tecnicos.join(' · '));
+  }
   return partes.join(' · ');
 }
 
