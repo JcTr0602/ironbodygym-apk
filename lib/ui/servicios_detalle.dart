@@ -28,7 +28,14 @@ import 'hoja_accion.dart';
 /// el diálogo propio que Inventario tenía desaparece.
 class HojaSalidaSinVenta extends StatefulWidget {
   final bool esDueno;
-  const HojaSalidaSinVenta({super.key, required this.esDueno});
+  // 20×20 T5 · m078-01/m084-01: la hoja conoce el pomo
+  // y su saldo: la dosis se valida contra ESE stock
+  // dentro de la hoja, no tras cerrarla contra otro
+  // pomo o sin tope. Null = sin tope conocido (el
+  // llamador no lo tenía).
+  final int? saldoDisponible;
+  const HojaSalidaSinVenta(
+      {super.key, required this.esDueno, this.saldoDisponible});
 
   @override
   State<HojaSalidaSinVenta> createState() =>
@@ -57,6 +64,15 @@ class _HojaSalidaSinVentaState extends State<HojaSalidaSinVenta> {
     if (d == null || d <= 0) {
       setState(() =>
           _errorDosis = 'Escribe cuántas dosis salen (1 o más).');
+      return;
+    }
+    // 20×20 T5 · m084-01: contra el saldo del pomo
+    // tocado, dentro de la hoja y sin perder lo escrito.
+    final saldo = widget.saldoDisponible;
+    if (saldo != null && d > saldo) {
+      setState(() => _errorDosis = saldo <= 0
+          ? 'Este pomo no tiene dosis: no puede salir ninguna.'
+          : 'Solo quedan $saldo dosis en este pomo.');
       return;
     }
     final nota = _notaCtrl.text.trim();

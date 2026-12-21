@@ -955,12 +955,19 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
     // moría en silencio tras la transacción).
     try {
       final db = await LocalDb.instance.db;
+      // 20×20 T5 · m049b-05: la anulación exige la fila
+      // AÚN no anulada y comprueba las filas afectadas:
+      // anular dos veces (doble toque, dos dispositivos)
+      // encolaba dos ops y pisaba el motivo de la
+      // primera sin que nadie lo viera.
+      var filas = 0;
       await db.transaction((txn) async {
-        await txn.update(
+        filas = await txn.update(
             'compras',
             {'anulada': 1, 'motivo_anulacion': motivo},
-            where: 'id=?',
+            where: 'id=? AND (anulada IS NULL OR anulada=0)',
             whereArgs: [id]);
+        if (filas == 0) return;
         await LocalDb.instance.queueOp(
           opUuid: const Uuid().v4(),
           tipo: 'anular_compra',
@@ -968,6 +975,14 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
           txn: txn,
         );
       });
+      if (filas == 0) {
+        if (mounted) {
+          mostrarSnack(context,
+              'Esa compra ya estaba anulada: no se tocó nada.',
+              significado: SignificadoChip.alerta);
+        }
+        return;
+      }
     } catch (e) {
       AppLog.error('centro_compras', 'anular_fallo', d: '$e');
       if (mounted) {

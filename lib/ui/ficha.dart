@@ -8542,9 +8542,22 @@ class _DialogoElegirSuplementoState
                                 ?.toDouble();
                         final stock =
                             (x['stock'] as num?)?.toInt() ?? 0;
+                        // 20×20 T5 · S03-93: sin stock o
+                        // sin precio el ítem se VE (dice por
+                        // qué) pero NO se puede elegir: antes
+                        // devolvía el mapa y la venta
+                        // avanzaba con un suplemento
+                        // invendible.
+                        final vendible =
+                            stock > 0 && precio != null;
                         return ListTile(
+                          enabled: vendible,
                           title: Text('${x['nombre'] ?? ''}'),
-                          subtitle: Text('quedan $stock'),
+                          subtitle: Text(precio == null
+                              ? 'Sin precio: no se puede vender'
+                              : stock <= 0
+                                  ? 'Sin stock'
+                                  : 'quedan $stock'),
                           // El precio manda a la derecha, en
                           // negrita, como importe que es.
                           trailing: Text(
@@ -8554,8 +8567,9 @@ class _DialogoElegirSuplementoState
                             style: AppTexto.cuerpo.copyWith(
                                 fontWeight: FontWeight.bold),
                           ),
-                          onTap: () =>
-                              Navigator.pop(context, x),
+                          onTap: vendible
+                              ? () => Navigator.pop(context, x)
+                              : null,
                         );
                       },
                     ),

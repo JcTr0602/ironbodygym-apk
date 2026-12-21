@@ -1901,7 +1901,12 @@ class _DialogoAjustarStockState extends State<_DialogoAjustarStock> {
               for (final m in kMotivosAjusteStock)
                 OpcionSelector(m, etiquetaMotivoAjuste(m)),
             ],
-            alCambiar: (v) => setState(() => _motivo = v ?? 'error_conteo'),
+            // 20×20 T5 · m029a-03: un null del selector
+            // CONSERVA el motivo elegido — antes se
+            // atribuía «error_conteo» en silencio y ese
+            // motivo falso era el que luego enseñaba el
+            // historial de inventario.
+            alCambiar: (v) => setState(() => _motivo = v ?? _motivo),
           ),
           const SizedBox(height: AppEspacio.md),
           CampoTexto(

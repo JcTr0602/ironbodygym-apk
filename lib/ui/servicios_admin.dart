@@ -6,7 +6,8 @@ import '../bloque3.dart';
 import '../entrenador_identidad.dart';
 import '../etiqueta_producto.dart';
 import '../localdb.dart';
-import '../negocio.dart' show fmtMonto, fmtFecha;
+import '../negocio.dart'
+    show fmtMonto, fmtFecha, parsearMontoTeclado;
 import '../servicios.dart';
 import '../tiempo.dart' show hace;
 import 'app_bar.dart';
@@ -483,7 +484,13 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
         ({String motivo, int dosis, String? nota})>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => const HojaSalidaSinVenta(esDueno: true),
+      // 20×20 T5 · m078-01: la hoja recibe el saldo del
+      // pomo TOCADO (antes solo esDueno: validaba contra
+      // nada y el servicio rebotaba tras cerrar).
+      builder: (_) => HojaSalidaSinVenta(
+          esDueno: true,
+          saldoDisponible:
+              (pomo['saldo_local'] as num?)?.toInt()),
     );
     if (res == null) return;
     try {
@@ -944,18 +951,38 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
   }
 
   Future<void> _rellenarDesdeSolicitud(SolicitudRelleno s) async {
-    final pomo = _pomos.where((l) =>
+    final candidatos = _pomos.where((l) =>
         (l['es_principal'] as num?)?.toInt() != 1 &&
         LocalDb.normalizarTelegramId(l['titular_telegram_id']) ==
             s.entrenadorTelegramId &&
-        (l['suplemento_id'] as num?)?.toInt() == s.suplementoId);
-    if (pomo.isEmpty) {
+        (l['suplemento_id'] as num?)?.toInt() == s.suplementoId).toList();
+    if (candidatos.isEmpty) {
       _aviso('Ese pomo ya no está activo', error: true);
       return;
     }
-    final ok = await _reponerPomo(pomo.first);
+    // 20×20 T5 · m080ba-03: con varios pomos secundarios
+    // del mismo entrenador y producto, `.first` elegía
+    // uno arbitrario: manda el de MAYOR saldo (el que
+    // está en uso; un pomo vacío no es el destino del
+    // relleno que se pidió).
+    candidatos.sort((a, b) => ((b['saldo_local'] as num?) ?? 0)
+        .compareTo((a['saldo_local'] as num?) ?? 0));
+    final ok = await _reponerPomo(candidatos.first);
     if (ok && mounted) {
-      setState(() => _rellenoAtendidasLocal.add(s.id));
+      setState(() {
+        _rellenoAtendidasLocal.add(s.id);
+        // 20×20 T5 · m080ba-05: las solicitudes
+        // DUPLICADAS de la misma persona y producto
+        // quedan atendidas con la misma reposición —
+        // antes solo se atendía s.id y las demás
+        // seguían activas pidiendo otro relleno.
+        for (final o in _solicitudesRelleno) {
+          if (o.entrenadorTelegramId == s.entrenadorTelegramId &&
+              o.suplementoId == s.suplementoId) {
+            _rellenoAtendidasLocal.add(o.id);
+          }
+        }
+      });
     }
   }
 
@@ -1113,14 +1140,21 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
             children: [
               if ((l['es_principal'] as num?)?.toInt() != 1)
                 TextButton(
-                  onPressed: () => _reponerPomo(l),
+                  // 20×20 T5 · m079-03: sin saldo cargado
+                  // («—») no hay movimiento: reponer o
+                  // sacar a ciegas falsea el stock.
+                  onPressed: l['saldo_local'] == null
+                      ? null
+                      : () => _reponerPomo(l),
                   child: const Text('Rellenar'),
                 ),
               // UI136-15: respiro entre las dos acciones
               // (iban pegadas, sin separación).
               const SizedBox(width: AppEspacio.sm),
               TextButton(
-                onPressed: () => _salidaPomo(l),
+                onPressed: l['saldo_local'] == null
+                    ? null
+                    : () => _salidaPomo(l),
                 child: const Text('Salida'),
               ),
             ],
@@ -1517,7 +1551,10 @@ class _DialogoAbrirBoteState extends State<_DialogoAbrirBote> {
   // el primer producto elegido y un toque distraído abría
   // el bote equivocado; ahora el producto se elige a mano.
   int? _supId;
-  final _rendCtrl = TextEditingController(text: '30');
+  // 20×20 T5 · m083-01: el rendimiento NO nace con un
+  // «30» precargado: define las dosis que resultan del
+  // bote y un valor sembrado se aceptaba sin mirar.
+  final _rendCtrl = TextEditingController();
   final _costoCtrl = TextEditingController();
   String? _errorRend;
   String? _errorCosto;
@@ -1530,7 +1567,7 @@ class _DialogoAbrirBoteState extends State<_DialogoAbrirBote> {
     final costoTexto = _costoCtrl.text.trim();
     final costo = costoTexto.isEmpty
         ? null
-        : double.tryParse(costoTexto.replaceAll(',', '.'));
+        : parsearMontoTeclado(costoTexto);
     setState(() {
       _errorProducto =
           _supId == null ? 'Elige el producto del bote.' : null;
@@ -1552,6 +1589,23 @@ class _DialogoAbrirBoteState extends State<_DialogoAbrirBote> {
       rendimiento: rend!,
       costo: costo,
     ));
+  }
+
+  /// 20×20 T5 · m083-02: etiqueta del costo según el
+  /// producto elegido.
+  String _etiquetaCostoBote() {
+    if (_supId == null) return 'Costo del bote (CUP)';
+    for (final s in widget.suplementos) {
+      if ((s['id'] as num?)?.toInt() == _supId) {
+        final c = (s['costo'] as num?)?.toDouble() ?? 0;
+        return c > 0
+            ? 'Costo del bote (CUP, opcional: ya tiene '
+                '${fmtMonto(c)} CUP)'
+            : 'Costo del bote (CUP): este producto aún no '
+                'tiene costo';
+      }
+    }
+    return 'Costo del bote (CUP)';
   }
 
   @override
@@ -1603,8 +1657,12 @@ class _DialogoAbrirBoteState extends State<_DialogoAbrirBote> {
             keyboardType: const TextInputType.numberWithOptions(
                 decimal: true),
             decoration: InputDecoration(
-                labelText:
-                    'Costo del bote (CUP, opcional si el producto ya tiene costo)',
+                // 20×20 T5 · m083-02: la etiqueta dice el
+                // estado REAL del producto elegido: si ya
+                // tiene costo (y cuánto) el campo es
+                // opcional de verdad; si nunca lo tuvo,
+                // abrir sin costo se dice antes de abrir.
+                labelText: _etiquetaCostoBote(),
                 errorText: _errorCosto),
           ),
         ],

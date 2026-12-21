@@ -2757,7 +2757,12 @@ class _EditarSuplementoScreenState
       }
       // 1.49 DIN2-4-18 (a): cast tolerante como el de la tarjeta
       // — si `activo` llega como bool, el editor no revienta.
-      _activo = s['activo'] == 1 || s['activo'] == true;
+      // 20×20 T5 · m014-02: el flag activo se lee con el
+      // lector tolerante ÚNICO del catálogo (A8c-28):
+      // '1' o 1.0 también son activo — el == 1 || == true
+      // dejaba productos inactivos en silencio según el
+      // tipo que trajera el espejo.
+      _activo = idToleranteSuplemento(s['activo']) == 1;
       _categoriaId = idToleranteSuplemento(s['categoria_id']);
       // v1.4.6: moneda actual del suplemento (fallback 'CUP').
       _moneda = LocalDb.monedaDe(s);

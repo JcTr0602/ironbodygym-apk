@@ -1655,7 +1655,17 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final topeDosis =
         _esDueno ? ((pomo['saldo_local'] as num?)?.toInt() ?? 0) : 999999;
     if (_esDueno && topeDosis < 2) {
-      _aviso('No quedan dosis suficientes en el pomo', error: true);
+      // 20×20 T5 · m060b-02: con UNA dosis el camino es
+      // la venta simple, y el aviso lo dice — el genérico
+      // «no quedan suficientes» abortaba sin salida aun
+      // quedando dosis vendible.
+      _aviso(
+          topeDosis == 1
+              ? 'Solo queda 1 dosis en el pomo: véndela '
+                  'con «Dosis» (la múltiple es de 2 en '
+                  'adelante)'
+              : 'No quedan dosis en el pomo',
+          error: true);
       return;
     }
     final topePomos = _agua.saldo;
@@ -1675,7 +1685,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // (antes el vendedor quedaba fijo en el titular del pomo y
     // el efectivo se cargaba siempre a su gaveta, cobrara
     // quien cobrara).
-    var vendedorSel = (_pomoActual!['titular_tid'] as int?) ?? _miTid;
+    // 20×20 T5 · m061a-01: el vendedor nace del pomo
+    // DEVUELTO por _pomoParaVender (con lector
+    // tolerante), no de un `_pomoActual!` con cast duro
+    // que podía reventar o leer otro pomo.
+    var vendedorSel =
+        enteroToleranteServicio(pomo['titular_tid']) ?? _miTid;
     var responsableSel = vendedorSel;
     final titularPomoTid = vendedorSel;
     // Argón Servicios #2: los métodos ofrecidos son la
@@ -1905,7 +1920,10 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text('Dosis:'),
+                        // 20×20 T5 · m062aa-04: el
+                        // mínimo se ROTULA (el menos se
+                        // apaga en 2 sin decir por qué).
+                        const Text('Dosis (mín. 2):'),
                         IconButton(
                           onPressed:
                               n > 2 ? () => setD(() => n--) : null,
@@ -2273,7 +2291,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         ({String motivo, int dosis, String? nota})>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => HojaSalidaSinVenta(esDueno: _esDueno),
+      // 20×20 T5 · m084-01: también aquí la hoja valida
+      // contra el saldo del pomo elegido para vender.
+      builder: (ctx) => HojaSalidaSinVenta(
+          esDueno: _esDueno,
+          saldoDisponible:
+              (pomo['saldo_local'] as num?)?.toInt()),
     );
     if (res == null) return;
     try {
@@ -3231,7 +3254,20 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                   padding:
                       const EdgeInsets.symmetric(vertical: AppEspacio.lg),
                 ),
-                onPressed: (_pomoActual == null || !hayConPrecio)
+                // 20×20 T5 · m068-02: para el dueño el
+                // botón mira el MISMO saldo que bloquea
+                // a Dosis/Dosis+agua: con menos de 2
+                // dosis no hay múltiple que abrir (antes
+                // se habilitaba y el aviso llegaba tras
+                // elegir pomo).
+                onPressed: (_pomoActual == null ||
+                        !hayConPrecio ||
+                        (_esDueno &&
+                            (((_pomoActual?['saldo_local']
+                                        as num?)
+                                    ?.toInt() ??
+                                0) <
+                            2)))
                     ? null
                     : _ventaMultiple,
                 icon: const Icon(Icons.library_add_rounded, size: 20),
