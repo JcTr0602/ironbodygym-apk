@@ -106,18 +106,24 @@ Map<String, dynamic> payloadAdminUsuario({
 /// P-GES-01 (1.48): encola la op `admin_usuario` de una acción
 /// con nombre. Es la costura que usa _accionFlujo: el test de
 /// la pieza la llama tal cual y comprueba la op en la cola.
-Future<void> encolarAdminUsuario({
+/// 20×20 T4 · S08-116: devuelve el op_uuid de la op encolada
+/// — quien comparte credenciales lo necesita para comprobar
+/// la confirmación del servidor sobre ESTA op.
+Future<String> encolarAdminUsuario({
   required String accion,
   required String username,
   String? rol,
   String? password,
-}) =>
-    LocalDb.instance.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'admin_usuario',
-      payload: payloadAdminUsuario(
-          accion: accion, username: username, rol: rol, password: password),
-    );
+}) async {
+  final opUuid = const Uuid().v4();
+  await LocalDb.instance.queueOp(
+    opUuid: opUuid,
+    tipo: 'admin_usuario',
+    payload: payloadAdminUsuario(
+        accion: accion, username: username, rol: rol, password: password),
+  );
+  return opUuid;
+}
 
 /// P-GES-01 (1.48): autoprotección EN LA CAPA DE ACCIÓN — el
 /// dueño no puede bloquearse, eliminarse, degradarse ni cerrar
@@ -421,8 +427,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     // A10-17·h (SOL): con captura, como _cambiarFotoFlujo —
     // sin ella, un fallo al encolar subía sin aviso y la
     // acción parecía hecha sin estar encolada.
+    String opUuid;
     try {
-      await encolarAdminUsuario(
+      opUuid = await encolarAdminUsuario(
           accion: accion, username: username, rol: rol, password: password);
     } catch (e) {
       AppLog.error('usuarios', 'encolar_admin_usuario_fallo', d: '$e');
@@ -433,19 +440,58 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       return;
     }
     if (!mounted) return;
+    // v1.0.14: ofrecer compartir credenciales tras crear/resetear.
+    // 20×20 T4 · S08-116: SOLO tras la confirmación del
+    // servidor — antes se compartían con la op recién
+    // encolada y el push lanzado sin esperar: si el
+    // servidor rechazaba la creación, el entrenador
+    // recibía unas credenciales que no funcionaban.
+    final passCompartir = password;
+    if ((accion == 'crear' || accion == 'reset_pass') &&
+        passCompartir != null) {
+      await _compartirTrasConfirmar(
+          opUuid: opUuid, username: username, password: passCompartir);
+      return;
+    }
     // F2D-40: si va a abrirse el diálogo de credenciales,
     // el snack no se dispara justo antes (quedaba tapado
     // por el diálogo); el diálogo ya comunica el resultado.
-    if (!((accion == 'crear' || accion == 'reset_pass') &&
-        password != null)) {
-      mostrarSnack(context, '"$titulo" encolado para $username', significado: SignificadoChip.exito);
-    }
-    // v1.0.14: ofrecer compartir credenciales tras crear/resetear
-    if ((accion == 'crear' || accion == 'reset_pass') &&
-        password != null) {
-      _compartirCredenciales(username, password);
-    }
+    mostrarSnack(context, '"$titulo" encolado para $username', significado: SignificadoChip.exito);
     SyncEngine.instance.push();
+  }
+
+  /// 20×20 T4 · S08-116: empuja la cola y lee el estado de
+  /// LA op de credenciales: solo con el servidor
+  /// confirmándola aplicada se ofrece compartir. Rechazada
+  /// o en revisión → no se comparte y se dice; aún pendiente
+  /// (sin conexión) → no se comparte y se dice por qué —
+  /// compartir a ciegas era entregar credenciales muertas.
+  Future<void> _compartirTrasConfirmar({
+    required String opUuid,
+    required String username,
+    required String password,
+  }) async {
+    await SyncEngine.instance.push();
+    if (!mounted) return;
+    final estado = await LocalDb.instance.estadoOp(opUuid);
+    if (!mounted) return;
+    if (estado == 'aplicada') {
+      _compartirCredenciales(username, password);
+    } else if (estado == 'rechazada' || estado == 'necesita_revision') {
+      mostrarSnack(context,
+          'El servidor no aplicó la operación de $username: '
+          'las credenciales NO se comparten. Revisa la '
+          'incidencia antes de reintentar.',
+          significado: SignificadoChip.error,
+          duracion: const Duration(seconds: 8));
+    } else {
+      mostrarSnack(context,
+          'Aún sin confirmar por el servidor (¿sin conexión?): '
+          'las credenciales de $username no se comparten hasta '
+          'que la operación quede confirmada.',
+          significado: SignificadoChip.alerta,
+          duracion: const Duration(seconds: 8));
+    }
   }
 
   /// v1.0.14: texto listo para compartir credenciales por WhatsApp.
@@ -460,7 +506,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         // asteriscos de formato de WhatsApp (esos solo
         // tienen sentido en el mensaje pegado); la copia
         // lleva el texto original con su formato.
-        contenido: Text(texto.replaceAll('*', '')),
+        // 20×20 T4 · S08-123: la versión de pantalla se
+        // CONSTRUYE sin asteriscos (paraPantalla) — el
+        // replaceAll anterior también comía los de la
+        // contraseña y la vista previa mentía.
+        contenido:
+            Text(textoCredencialesStaff(username, password, paraPantalla: true)),
         acciones: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -658,9 +709,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     // A10-17·h (SOL): el encolado de la creación también
     // va capturado, como el de la foto — sin captura, un
     // fallo dejaba creer que el usuario quedó creado.
+    final opUuid = const Uuid().v4();
     try {
       await LocalDb.instance.queueOp(
-        opUuid: const Uuid().v4(),
+        opUuid: opUuid,
         tipo: 'admin_usuario',
         payload: {'accion': 'crear', 'username': nombre, 'password': pass},
       );
@@ -673,10 +725,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       return;
     }
     if (!mounted) return;
-    mostrarSnack(context, 'Usuario encolado (se sincronizará)', significado: SignificadoChip.exito);
-    SyncEngine.instance.push();
-    _compartirCredenciales(nombre, pass);
-    _cargar();
+    // 20×20 T4 · S08-116: compartir SOLO tras la
+    // confirmación del servidor (el ayudante empuja, lee el
+    // estado de esta op y comparte o explica).
+    await _compartirTrasConfirmar(
+        opUuid: opUuid, username: nombre, password: pass);
+    if (mounted) _cargar();
   }
 
   @override
@@ -1035,12 +1089,15 @@ class _DialogoNuevaContrasena extends StatefulWidget {
 class _DialogoNuevaContrasenaState
     extends State<_DialogoNuevaContrasena> {
   final _ctrl = TextEditingController();
+  // 20×20 T4 · S08-129: confirmación de la contraseña.
+  final _ctrlConfirmar = TextEditingController();
   // SL-9 (G09-12): el error vive dentro del diálogo.
   String? _error;
 
   @override
   void dispose() {
     _ctrl.dispose();
+    _ctrlConfirmar.dispose();
     super.dispose();
   }
 
@@ -1056,6 +1113,16 @@ class _DialogoNuevaContrasenaState
           CampoTexto(
             controller: _ctrl,
             etiqueta: 'Contraseña (mín. 6)',
+            obscure: true,
+          ),
+          const SizedBox(height: 8),
+          // 20×20 T4 · S08-129: la clave se teclea DOS
+          // veces y se puede ver (el ojo del CampoTexto):
+          // antes era a ciegas y sin confirmación, y un
+          // dedo mal puesto dejaba al entrenador fuera.
+          CampoTexto(
+            controller: _ctrlConfirmar,
+            etiqueta: 'Confirmar contraseña',
             obscure: true,
           ),
           if (_error != null) ...[
@@ -1085,6 +1152,16 @@ class _DialogoNuevaContrasenaState
               if (normalizada.length < 6) {
                 setState(() => _error =
                     'Contraseña muy corta (mín. 6 caracteres)');
+                return;
+              }
+              // 20×20 T4 · S08-129: la confirmación manda —
+              // si no coincide, el error se queda dentro y
+              // lo tecleado se conserva.
+              if (normalizarPasswordNuevoUsuario(
+                      _ctrlConfirmar.text) !=
+                  normalizada) {
+                setState(() => _error =
+                    'La confirmación no coincide con la contraseña.');
                 return;
               }
               Navigator.pop(context, normalizada);
@@ -1119,6 +1196,8 @@ class _DialogoCrearUsuario extends StatefulWidget {
 class _DialogoCrearUsuarioState extends State<_DialogoCrearUsuario> {
   final _nombreCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  // 20×20 T4 · S08-129: confirmación de la contraseña.
+  final _pass2Ctrl = TextEditingController();
   // SL-9 (G09-12): el error vive dentro del diálogo.
   String? _error;
 
@@ -1126,6 +1205,7 @@ class _DialogoCrearUsuarioState extends State<_DialogoCrearUsuario> {
   void dispose() {
     _nombreCtrl.dispose();
     _passCtrl.dispose();
+    _pass2Ctrl.dispose();
     super.dispose();
   }
 
@@ -1146,6 +1226,13 @@ class _DialogoCrearUsuarioState extends State<_DialogoCrearUsuario> {
               controller: _passCtrl,
               etiqueta: 'Contraseña (mín. 6)',
               obscure: true),
+          const SizedBox(height: 8),
+          // 20×20 T4 · S08-129: confirmación, como en el
+          // diálogo de nueva contraseña.
+          CampoTexto(
+              controller: _pass2Ctrl,
+              etiqueta: 'Confirmar contraseña',
+              obscure: true),
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(_error!,
@@ -1165,15 +1252,28 @@ class _DialogoCrearUsuarioState extends State<_DialogoCrearUsuario> {
               // normalizada, P6) pero ANTES de cerrar: si falla,
               // el error se pinta dentro y lo tecleado se
               // conserva; antes salía tras el pop y se perdía.
+              final passNormalizada =
+                  normalizarPasswordNuevoUsuario(_passCtrl.text);
               final error = validarNuevoUsuarioApk(
-                  _nombreCtrl.text,
-                  normalizarPasswordNuevoUsuario(_passCtrl.text));
+                  _nombreCtrl.text, passNormalizada);
               if (error != null) {
                 setState(() => _error = error);
                 return;
               }
+              // 20×20 T4 · S08-129: la confirmación manda.
+              if (normalizarPasswordNuevoUsuario(_pass2Ctrl.text) !=
+                  passNormalizada) {
+                setState(() => _error =
+                    'La confirmación no coincide con la contraseña.');
+                return;
+              }
+              // 20×20 T4 · S08-128: se devuelve LO VALIDADO
+              // (nombre recortado y contraseña normalizada),
+              // no el texto crudo de los campos — el
+              // llamador ya normalizaba por su cuenta, pero
+              // el contrato del diálogo era mentira.
               Navigator.pop(context,
-                  (nombre: _nombreCtrl.text, pass: _passCtrl.text));
+                  (nombre: _nombreCtrl.text.trim(), pass: passNormalizada));
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColores.naranja,
@@ -1194,16 +1294,25 @@ class _DialogoCrearUsuarioState extends State<_DialogoCrearUsuario> {
 /// mensaje automático de la regla de Jc (2026-11-01), como
 /// ya hacía el mensaje del PIN (C6-4) — este era el único
 /// mensaje compuesto por la app que no la llevaba. PURO.
-String textoCredencialesStaff(String username, String password) =>
-    '''🏋️ *Iron Body Gym*
+///
+/// 20×20 T4 · S08-123: con [paraPantalla] el texto sale SIN
+/// los asteriscos de formato de WhatsApp — construido así,
+/// no quitándolos del texto compuesto: el replaceAll('*')
+/// de la vista previa también borraba los asteriscos DE LA
+/// PROPIA contraseña y la enseñaba cambiada.
+String textoCredencialesStaff(String username, String password,
+    {bool paraPantalla = false}) {
+  final m = paraPantalla ? '' : '*';
+  return '''🏋️ ${m}Iron Body Gym$m
 
 Hola $username, estas son tus credenciales para la app del gym:
 
-👤 *Usuario:* $username
-🔑 *Contraseña:* $password
+👤 ${m}Usuario:$m $username
+🔑 ${m}Contraseña:$m $password
 
 📲 Descarga la APK e inicia sesión con estos datos.
 ⚠️ No compartas tu contraseña con nadie.$lineaMensajeAutomatico''';
+}
 
 /// 1.34 Campo 2 (P-4): avatar de la lista de usuarios con
 /// su foto si existe. El futuro de caché se crea en el
