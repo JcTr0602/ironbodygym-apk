@@ -849,10 +849,17 @@ bool esDescarteDefinitivoDueno(String error) {
                   'fue un doble toque, lo descarta.',
         );
       }
+      // 1.54 (P-08): con veredicto del servidor, la vía
+      // real del dueño es «Revisar» (la incidencia vive en
+      // el servidor), no un reintento desde la fila: la
+      // frase genérica lo nombra así. El caso SIN
+      // veredicto conserva su frase propia (D7-1, abajo).
       final accion = esRevision
           ? (esDueno == true
-              ? 'La decides tú: reintentarla o descartarla.'
-              : 'La decide el dueño: reintentarla o descartarla.')
+              ? 'La decides tú: toca «Revisar» para '
+                  'aprobarla o descartarla.'
+              : 'La decide el dueño en su revisión; no la '
+                  'vuelvas a registrar.')
           : 'Puedes reintentarla o descartarla con los botones '
               'de la fila. Si el motivo es un dato incorrecto, '
               'corrígelo antes de reintentar.';

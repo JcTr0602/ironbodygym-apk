@@ -2946,15 +2946,14 @@ class _ColaScreenState extends State<ColaScreen> {
           borderRadius: BorderRadius.circular(AppRadio.md),
         ),
         child: Text(
-          'La tabla «$nombre» quedó atascada al bajar: una '
-          'fila no se pudo verificar'
-          // F2F-17 (109-16): la «posición N» interna no
-          // sale a la vista.
-          '${_atasco.filas > 0 ? ' · ${_atasco.filas} ${_atasco.filas == 1 ? 'fila' : 'filas'} con problema' : ''}. '
-          'El resto de la app sigue funcionando y esa tabla se '
-          'reintenta sola en cada ciclo. Toca «Sincronizar '
-          'ahora» para reintentar ya; si el atasco sigue, dile '
-          'este nombre al dueño para que lo revise.',
+          // 1.54 (P-08): fuera la jerga («tabla», «fila»,
+          // «ciclo»): el texto de Neon para el atasco real
+          // — qué no se pudo actualizar, que lo demás
+          // sigue, y el paso de salida con el nombre.
+          'No se pudieron actualizar los datos de '
+          '«$nombre» en este teléfono. Lo demás sigue '
+          'funcionando. Toca «Sincronizar ahora»; si '
+          'sigue igual, avisa al dueño con este nombre.',
           style: AppTexto.cuerpo,
         ),
       );
@@ -2967,8 +2966,10 @@ class _ColaScreenState extends State<ColaScreen> {
         borderRadius: BorderRadius.circular(AppRadio.md),
       ),
       child: Text(
-        'Faltan cambios por bajar. La tabla más atrasada es '
-        '«$_tablaAtrasada».',
+        // 1.54 (P-08): el atraso se dice en llano, sin
+        // «tabla» ni «cambios por bajar».
+        'Faltan datos del gimnasio por actualizar '
+        '($_tablaAtrasada).',
         style: AppTexto.cuerpo,
       ),
     );
@@ -4079,8 +4080,12 @@ class _ColaScreenState extends State<ColaScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Solicitada: ${_hora(creadoEn)} · '
-                      '${g.variantes.length} ${g.variantes.length == 1 ? 'versión' : 'versiones'}'
+                      // 1.54 (P-08): fuera el «N versiones»
+                      // de la fila principal — detalle
+                      // técnico que no decide nada aquí;
+                      // las versiones se miran con «Ver
+                      // versiones» en esta misma fila.
+                      'Solicitada: ${_hora(creadoEn)}'
                       '${intentos > 0 ? ' · $intentos ${intentos == 1 ? 'intento' : 'intentos'}' : ''}',
                       style: AppTexto.metadato
                           .copyWith(color: AppColores.textoSecundario(context)),
@@ -4488,8 +4493,11 @@ class _ColaScreenState extends State<ColaScreen> {
             if (yaReconocida) ...[
               const SizedBox(height: 8),
               Text(
-                'Rechazo ya reconocido: quedó en la bitácora '
-                'y no cuenta en el aviso de sincronización.',
+                // 1.54 (P-08): fuera «bitácora» de la cara
+                // del usuario: es el historial.
+                'Aviso cerrado: quedó guardado en el '
+                'historial y no cuenta en el aviso de '
+                'sincronización.',
                 style: AppTexto.secundario,
               ),
             ],
@@ -4606,8 +4614,10 @@ class _ColaScreenState extends State<ColaScreen> {
     mostrarSnack(
       context,
       ok
-          ? 'Rechazo reconocido: queda en la bitácora y sale '
-              'de la cuenta del aviso'
+          // 1.54 (P-08): «bitácora» → «historial» también
+          // en el aviso de confirmación.
+          ? 'Rechazo reconocido: queda guardado en el '
+              'historial y sale de la cuenta del aviso'
           : 'No se pudo reconocer: la operación no está '
               'rechazada con motivo del servidor',
       significado: ok ? SignificadoChip.exito : SignificadoChip.alerta,
