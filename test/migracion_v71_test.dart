@@ -93,8 +93,8 @@ void main() {
       'trae generacion NOT NULL DEFAULT 0', () async {
     await _init();
     final db = await LocalDb.instance.db;
-    expect(LocalDb.versionActual, 80);
-    expect(await db.getVersion(), 80);
+    expect(LocalDb.versionActual, 81); // pin a la versión final vigente: v81 (D5-4, creado_por) sobre v80
+    expect(await db.getVersion(), 81);
     final info = await _info(db);
     expect(info['generacion'], 'INTEGER|nn=1|dflt=0|pk=0',
         reason: 'sin la columna, el CAS del worker de '
@@ -105,7 +105,7 @@ void main() {
       'generacion 0 y sigue reclamable', () async {
     await _init();
     final db = await _reabrirTrasDegradar();
-    expect(await db.getVersion(), 80);
+    expect(await db.getVersion(), 81);
     final filas = await db.query('comprobantes_pago');
     expect(filas, hasLength(1),
         reason: 'la migración no puede perder comprobantes '
