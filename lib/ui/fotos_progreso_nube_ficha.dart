@@ -9,6 +9,7 @@ import '../auth.dart';
 import '../config.dart';
 import '../fotos_progreso_cache.dart';
 import '../negocio.dart' show fmtFecha;
+import '../tiempo.dart' show parseFecha;
 import 'componentes.dart';
 import 'ficha_secciones.dart' show mesesEsFicha;
 import 'diseno.dart';
@@ -335,7 +336,17 @@ class _SeccionFotosProgresoNubeState
     return r.bodyBytes;
   }
 
-  Future<bool> _eliminarReal(String fotoId) async {
+  Future<bool> _eliminarReal(String fotoId) async =>
+      (await _eliminarRealDetallado(fotoId)).ok;
+
+  /// 20×20 T3 · S03-203: el borrado distingue tres
+  /// salidas — borrada (ok), NO borrada confirmada (el
+  /// servidor respondió y dijo que no) e INCIERTA (la
+  /// petición no volvió: timeout/red — el borrado pudo
+  /// completarse sin confirmación y afirmarlo negado
+  /// era mentir).
+  Future<({bool ok, bool incierto})> _eliminarRealDetallado(
+      String fotoId) async {
     // 1.28 (M4-A13/C-R1M4-H2): el http/timeout va envuelto
     // — sin red, la excepción escapaba y el aviso «El
     // servidor no eliminó la foto» nunca se alcanzaba.
@@ -354,18 +365,18 @@ class _SeccionFotosProgresoNubeState
       if (r.statusCode == 401 || r.statusCode == 403) {
         throw const _ErrorSesionFotos();
       }
-      if (r.statusCode != 200) return false;
+      if (r.statusCode != 200) return (ok: false, incierto: false);
       final j = jsonDecode(r.body);
-      return j is Map && j['ok'] == true;
+      return (ok: j is Map && j['ok'] == true, incierto: false);
     } on _ErrorSesionFotos {
       // 1.39 (Argón M2-12): la sesión vencida NO se traga
-      // aquí: el catch genérico la convertía en «false» y
-      // quien llama enseñaba «El servidor no eliminó la
-      // foto» (mentira) o ningún aviso. Se propaga para
-      // que _eliminarFotoModeracion la diga como tal.
+      // aquí: se propaga para que quien llama la diga
+      // como tal.
       rethrow;
     } catch (_) {
-      return false;
+      // S03-203: sin respuesta no hay confirmación en
+      // ningún sentido.
+      return (ok: false, incierto: true);
     }
   }
 
@@ -611,8 +622,16 @@ class _SeccionFotosProgresoNubeState
     // la bandera ya dada por una miniatura se quedaba SIN
     // ningún aviso.
     var avisoDadoAqui = false;
+    // S03-203: el borrado real distingue lo incierto.
+    var incierto = false;
     try {
-      ok = await (widget.eliminarFoto ?? _eliminarReal)(fotoId);
+      if (widget.eliminarFoto != null) {
+        ok = await widget.eliminarFoto!(fotoId);
+      } else {
+        final r = await _eliminarRealDetallado(fotoId);
+        ok = r.ok;
+        incierto = r.incierto;
+      }
     } on _ErrorSesionFotos {
       // 1.36 H-C1 (136-541): sesión vencida al eliminar:
       // se dice como tal, no como «no se eliminó».
@@ -641,7 +660,14 @@ class _SeccionFotosProgresoNubeState
     if (!mounted) return ok;
     if (!ok && !avisoDadoAqui) {
       mostrarSnack(
-          context, 'El servidor no eliminó la foto. Inténtalo de nuevo.',
+          context,
+          // S03-203: sin confirmación no se afirma que
+          // el servidor NO la eliminó.
+          incierto
+              ? 'No se pudo confirmar el borrado: puede que '
+                  'la foto ya no esté en la nube. Actualiza '
+                  'la lista antes de reintentar.'
+              : 'El servidor no eliminó la foto. Inténtalo de nuevo.',
           significado: SignificadoChip.error);
     }
     return ok;
@@ -687,16 +713,23 @@ class _SeccionFotosProgresoNubeState
   }
 
   String get _rangoSeleccion {
-    final fechas = <String>[];
+    // 20×20 T3 · S03-201: el rango se construye SOLO con
+    // fechas que parsean, ordenadas por instante — antes
+    // se ordenaban los textos crudos ('' o formatos
+    // mezclados) y la frase podía salir vacía,
+    // desordenada o sugerir que se borraba todo lo
+    // comprendido entre dos fechas que no lo eran.
+    final fechas = <DateTime>[];
     for (final f in _fotos) {
       if (_seleccion.contains(f['id']?.toString())) {
-        fechas.add(f['fecha']?.toString() ?? '');
+        final p = parseFecha(f['fecha']?.toString());
+        if (p != null) fechas.add(p);
       }
     }
-    fechas.sort();
     if (fechas.isEmpty) return '';
-    final primera = fmtFecha(fechas.first);
-    final ultima = fmtFecha(fechas.last);
+    fechas.sort();
+    final primera = fmtFecha(fechas.first.toIso8601String());
+    final ultima = fmtFecha(fechas.last.toIso8601String());
     return primera == ultima ? primera : 'del $primera al $ultima';
   }
 
@@ -732,9 +765,13 @@ class _SeccionFotosProgresoNubeState
       builder: (c2) => AlertDialog(
         title: Text('¿Eliminar ${ids.length} '
             '${ids.length == 1 ? 'foto' : 'fotos'}?'),
-        content: Text('Fotos $_rangoSeleccion. Se borran de '
-            'la nube y el cliente dejará de verlas en su '
-            'app. No se puede deshacer.'),
+        content: Text(
+            // S03-201: sin fechas legibles, la frase del
+            // rango no se pinta (no se sugiere un rango
+            // inventado).
+            '${_rangoSeleccion.isEmpty ? '' : 'Fotos $_rangoSeleccion. '}'
+            'Se borran de la nube y el cliente dejará de '
+            'verlas en su app. No se puede deshacer.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(c2).pop(false),
@@ -748,19 +785,61 @@ class _SeccionFotosProgresoNubeState
       ),
     );
     if (ok != true || !mounted) return;
+    // 20×20 T3 · S03-204: el lote enseña su progreso
+    // («Eliminando N de M») y se puede DETENER — antes
+    // era secuencial a ciegas, hasta 12 s por foto, sin
+    // salida.
     var borradas = 0;
+    var hechas = 0;
+    var detenido = false;
+    final progreso = ValueNotifier<int>(0);
+    final dialogoProgreso = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c3) => AlertDialog(
+        title: const Text('Eliminando fotos'),
+        content: ValueListenableBuilder<int>(
+          valueListenable: progreso,
+          builder: (_, v, __) =>
+              Text('Eliminando $v de ${ids.length}…'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => detenido = true,
+            child: const Text('Detener'),
+          ),
+        ],
+      ),
+    );
     for (final id in ids) {
-      if (!mounted) break;
+      if (detenido || !mounted) break;
       if (await _eliminarFotoModeracion(id)) borradas++;
+      hechas++;
+      progreso.value = hechas;
     }
+    if (mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+    await dialogoProgreso;
+    progreso.dispose();
     if (!mounted) return;
-    setState(() => _seleccion.clear());
+    // 20×20 T3 · S03-202: tras un fallo parcial la
+    // selección CONSERVA las que fallaron (las borradas
+    // ya salieron de _fotos y de la selección por
+    // _borrarFotoLocal): reintentar no exige volver a
+    // marcarlas una a una. Solo el éxito total limpia.
+    if (borradas == ids.length) {
+      setState(() => _seleccion.clear());
+    }
     mostrarSnack(
       context,
-      borradas == ids.length
-          ? '${ids.length} ${ids.length == 1 ? 'foto eliminada' : 'fotos eliminadas'} de la nube'
-          : 'Se eliminaron $borradas de ${ids.length}; el resto '
-              'no se pudo. Inténtalo de nuevo.',
+      detenido && hechas < ids.length
+          ? 'Detenido: se eliminaron $borradas de ${ids.length}. '
+              'Las que quedan siguen seleccionadas.'
+          : borradas == ids.length
+              ? '${ids.length} ${ids.length == 1 ? 'foto eliminada' : 'fotos eliminadas'} de la nube'
+              : 'Se eliminaron $borradas de ${ids.length}; las que '
+                  'fallaron siguen seleccionadas para reintentar.',
       significado: borradas == ids.length
           ? SignificadoChip.exito
           : SignificadoChip.error,

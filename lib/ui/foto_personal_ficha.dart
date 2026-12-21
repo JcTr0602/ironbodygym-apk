@@ -293,6 +293,10 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
   void _verGrande() {
     final f = _archivo;
     if (f == null) return;
+    // 20×20 T3 · S03-199: si la imagen del visor no se
+    // ve (falla al abrirla), «Retirar foto» NO aparece:
+    // no se retira a ciegas lo que no se está viendo.
+    final imagenFallo = ValueNotifier<bool>(false);
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -314,7 +318,16 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                     cacheWidth: (MediaQuery.sizeOf(ctx).width *
                             MediaQuery.devicePixelRatioOf(ctx))
                         .round(),
-                    errorBuilder: (_, __, ___) => Container(
+                    errorBuilder: (_, __, ___) {
+                          // S03-199: la imagen no se ve —
+                          // la retirada se oculta.
+                          WidgetsBinding.instance
+                              .addPostFrameCallback((_) {
+                            if (!imagenFallo.value) {
+                              imagenFallo.value = true;
+                            }
+                          });
+                          return Container(
                           padding: const EdgeInsets.all(AppEspacio.lg),
                           decoration: BoxDecoration(
                             color: AppColores.superficie(ctx),
@@ -323,7 +336,8 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                           ),
                           child: const Text(
                               'No se pudo abrir la foto'),
-                        )),
+                        );
+                        }),
               ),
             ),
             // F3B-06 (1.48): el cierre del visor va en la
@@ -348,7 +362,13 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
             Positioned(
               bottom: AppEspacio.xs,
               left: AppEspacio.xs,
-              child: TextButton.icon(
+              // S03-199: el botón solo existe si la imagen
+              // se está viendo.
+              child: ValueListenableBuilder<bool>(
+                valueListenable: imagenFallo,
+                builder: (_, fallo, __) => fallo
+                    ? const SizedBox.shrink()
+                    : TextButton.icon(
                 icon: const Icon(Icons.delete_outline_rounded,
                     size: 18),
                 label: const Text('Retirar foto'),
@@ -362,6 +382,7 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                         Navigator.of(ctx).pop();
                         _retirar();
                       },
+              ),
               ),
             ),
           ],
@@ -454,10 +475,15 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
               Text('La que se puso en su app de cliente.',
                   style: AppTexto.secundario),
               const SizedBox(height: AppEspacio.sm),
-              if (_archivo != null && widget.fotoGestion != null)
+              if (widget.fotoGestion != null)
                 // 1.25 T58: el par etiquetado — la de
                 // gestión y la del cliente, lado a lado,
                 // cada una con su visor.
+                // 20×20 T3 · S03-197: el par se enseña
+                // AUNQUE la del cliente no se haya podido
+                // descargar (su lado muestra el aviso con
+                // reintento): la de gestión disponible ya
+                // no se oculta tras el placeholder vacío.
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -470,11 +496,35 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                     ),
                     const SizedBox(width: AppEspacio.sm),
                     Expanded(
-                      child: _miniaturaPar(
-                        etiqueta: 'Del cliente',
-                        archivo: _archivo!,
-                        alTocar: _verGrande,
-                      ),
+                      child: _archivo != null
+                          ? _miniaturaPar(
+                              etiqueta: 'Del cliente',
+                              archivo: _archivo!,
+                              alTocar: _verGrande,
+                            )
+                          : Container(
+                              height: 180,
+                              decoration: BoxDecoration(
+                                color: AppColores.superficieHundida(
+                                    context),
+                                borderRadius: BorderRadius.circular(
+                                    AppRadio.md),
+                              ),
+                              child: Center(
+                                child: Column(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
+                                  children: [
+                                    const Text(
+                                        'No se pudo descargar la foto'),
+                                    TextButton(
+                                      onPressed: _consultar,
+                                      child: const Text('Reintentar'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                     ),
                   ],
                 )

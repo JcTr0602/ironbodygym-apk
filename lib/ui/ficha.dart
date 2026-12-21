@@ -1723,7 +1723,12 @@ class _FichaScreenState extends State<FichaScreen> {
             ? false
             : (intencion == 'poner' || storageOk);
       } catch (_) {
-        tieneFotoVerificado = storageOk;
+        // 20×20 T3 · S03-13: si la lectura de la intención
+        // FALLA, el verificado queda SIN VERIFICAR (null)
+        // — antes caía a `storageOk` y afirmaba con/sin
+        // foto con un alta o un borrado pendiente sin
+        // leer.
+        tieneFotoVerificado = null;
       }
     }
     // Congelación 0.5 · Yunque B (YB-FLU-02): pausa NUEVA en
@@ -1934,6 +1939,13 @@ class _FichaScreenState extends State<FichaScreen> {
   // eliminación pendiente de sincronizar (F2).
   String? intencionBd;
   var consultaFallida = false;
+  // 20×20 T3 · S03-12: la generación se invalida al
+  // ARRANCAR la resolución de foto de cada carga —
+  // también cuando la carga nueva OCULTA la foto: antes
+  // el ++ solo ocurría dentro de la rama que la muestra
+  // y una descarga en vuelo de la carga anterior podía
+  // resucitar la foto que la nueva ya no enseña.
+  _fotoGen++;
   // 1.49 (A6a-08): si la carga ya leyó la intención con
   // éxito unos awaits atrás, esa ES la lectura (sin
   // reintento: no falló).
@@ -4019,8 +4031,16 @@ class _FichaScreenState extends State<FichaScreen> {
       _tieneFotoVerificado = false;
     });
     // Limpia el caché local
-    await FotoCache.instance.invalidar('bot/${widget.clienteId}.jpg');
-    await FotoCache.instance.invalidar('apk/${widget.clienteId}.jpg');
+    // 20×20 T3 · S03-38: las invalidaciones van CERCADAS:
+    // si una lanza, el tombstone y el push de la op ya
+    // encolada ocurren igual (antes un fallo aquí dejaba
+    // la foto «eliminada» sin tombstone ni empuje).
+    try {
+      await FotoCache.instance.invalidar('bot/${widget.clienteId}.jpg');
+      await FotoCache.instance.invalidar('apk/${widget.clienteId}.jpg');
+    } catch (e) {
+      AppLog.error('ficha', 'invalidar_cache_foto_fallo', d: '$e');
+    }
     // Tombstone de sesión (panel Terra): si la BD se bloquea al
     // reabrir la ficha, la intención no se puede leer y sin esto
     // la foto resucitaría.

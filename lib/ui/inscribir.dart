@@ -165,7 +165,15 @@ class _InscribirScreenState extends State<InscribirScreen> {
   // 1.50 (A6d-26): true mientras encolarFoto copia la foto
   // a la cola — en esa ventana ni dispose ni «Quitar foto»
   // pueden borrar el original.
-  bool _fotoEncolandose = false;
+  // 20×20 T3 · S04-06: la protección de copia es un
+  // CONTADOR con dueño, no un bool: llamadas solapadas
+  // ya no liberan la protección con otra copia en
+  // curso, y un dispose durante la copia deja el
+  // borrado PEDIDO — lo ejecuta la última copia al
+  // terminar, no «para siempre» diferido.
+  int _fotosCopiando = 0;
+  bool _borrarFotoAlTerminarCopia = false;
+  File? _fotoPendienteDeBorrar;
   bool _guardando = false;
   // 1.36 H-B2 (136-696): el spinner del botón solo tras
   // CONFIRMAR (tras el diálogo de resumen): _guardando es
@@ -464,11 +472,19 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // 1.50 (A6d-26): si encolarFoto aún está copiando la
     // foto a la cola, el borrado se DIFIERE (no se ejecuta):
     // borrar el original a mitad de copia dejaba la
-    // inscripción sin foto. El archivo del selector es
-    // temporal del sistema y lo recoge su propia limpieza.
-    if (foto != null && !_fotoEncolandose) {
-      // Borrado en segundo plano: dispose no puede esperar.
-      foto.delete().catchError((_) => foto);
+    // inscripción sin foto.
+    // S04-06: el diferido tiene dueño — la última copia
+    // en curso lo ejecuta al terminar (ver
+    // _encolarFotoSegura); ya no queda diferido «para
+    // siempre» si la pantalla muere copiando.
+    if (foto != null) {
+      if (_fotosCopiando == 0) {
+        // Borrado en segundo plano: dispose no puede esperar.
+        foto.delete().catchError((_) => foto);
+      } else {
+        _borrarFotoAlTerminarCopia = true;
+        _fotoPendienteDeBorrar = foto;
+      }
     }
     super.dispose();
   }
@@ -481,14 +497,24 @@ class _InscribirScreenState extends State<InscribirScreen> {
     required String opUuid,
     required String rutaOriginal,
   }) async {
-    _fotoEncolandose = true;
+    _fotosCopiando++;
     try {
       await FotosColaService.instance.encolarFoto(
         opUuid: opUuid,
         rutaOriginal: rutaOriginal,
       );
     } finally {
-      _fotoEncolandose = false;
+      _fotosCopiando--;
+      // S04-06: si el dispose pidió el borrado durante
+      // la copia, la ÚLTIMA copia en curso lo ejecuta.
+      if (_fotosCopiando == 0 && _borrarFotoAlTerminarCopia) {
+        _borrarFotoAlTerminarCopia = false;
+        final pendiente = _fotoPendienteDeBorrar;
+        _fotoPendienteDeBorrar = null;
+        if (pendiente != null) {
+          pendiente.delete().catchError((_) => pendiente);
+        }
+      }
     }
   }
 
@@ -516,6 +542,17 @@ class _InscribirScreenState extends State<InscribirScreen> {
       try {
         await anterior.delete();
       } catch (_) {}
+    }
+    // 20×20 T3 · S04-04: tras el await del borrado se
+    // REVALIDA mounted antes del setState — si la
+    // pantalla murió durante el borrado, la editada se
+    // borra también (no queda huérfana ni hay setState
+    // tras dispose ni doble borrado).
+    if (!mounted) {
+      try {
+        await editada.delete();
+      } catch (_) {}
+      return;
     }
     setState(() => _foto = editada);
   }
