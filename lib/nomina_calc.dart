@@ -839,15 +839,25 @@ String textoResumenNominaWhatsApp({
     ..writeln('Hola, $nombre. Tu nómina quedó liquidada:')
     ..writeln(
         '• Clientes que pagaron el mes: $clientesPagados × '
-        '${fmtMonto(tarifa)} CUP = ${fmtMonto(base)} CUP')
-    ..writeln('• Bono: ${fmtMonto(bono)} CUP')
-    ..writeln('• Comisión por dosis: ${fmtMonto(comision)} CUP')
-    // 1.39 (Argón M5-08): adelantos negativo = devolución
-    // que SUMA; la línea fija lo pintaba como descuento
-    // de un importe negativo.
-    ..writeln(adelantos < 0
+        '${fmtMonto(tarifa)} CUP = ${fmtMonto(base)} CUP');
+  // 20×20 T3 · M08-01: las líneas en cero NO salen en el
+  // resumen que recibe el entrenador (regla de la casa:
+  // filas en cero no aparecen) — fuera el «Bono: 0», la
+  // «Comisión: 0» y el «Adelantos descontados: −0 CUP».
+  if (bono != 0) {
+    b.writeln('• Bono: ${fmtMonto(bono)} CUP');
+  }
+  if (comision != 0) {
+    b.writeln('• Comisión por dosis: ${fmtMonto(comision)} CUP');
+  }
+  // 1.39 (Argón M5-08): adelantos negativo = devolución
+  // que SUMA; la línea fija lo pintaba como descuento
+  // de un importe negativo.
+  if (adelantos != 0) {
+    b.writeln(adelantos < 0
         ? '• Devolución de adelanto: +${fmtMonto(-adelantos)} CUP'
         : '• Adelantos descontados: −${fmtMonto(adelantos)} CUP');
+  }
   if (deudaEntrante > 0) {
     b.writeln(
         '• Deuda que venía del mes anterior: '

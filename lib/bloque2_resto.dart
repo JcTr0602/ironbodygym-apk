@@ -1644,14 +1644,24 @@ String resumenMensualMarkdown({
   final b = StringBuffer()
     ..writeln('# Registro mensual — $mes')
     ..writeln()
-    ..writeln('## Ingresos')
-    ..writeln('- Efectivo: ${ingresos.efectivo.toStringAsFixed(0)} CUP')
-    ..writeln(
-        '- Transferencia: ${ingresos.transferencia.toStringAsFixed(0)} CUP')
-    ..writeln('- Total: ${ingresos.total.toStringAsFixed(0)} CUP');
-  for (final c in kConceptosC5) {
+    ..writeln('## Ingresos');
+  // 20×20 T3 · M01-15: los métodos y conceptos en cero
+  // NO se imprimen (regla de la casa: filas en cero no
+  // aparecen, también en los textos que salen); el
+  // Total siempre va.
+  if (ingresos.efectivo != 0) {
+    b.writeln('- Efectivo: ${ingresos.efectivo.toStringAsFixed(0)} CUP');
+  }
+  if (ingresos.transferencia != 0) {
     b.writeln(
-        '- ${c[0].toUpperCase()}${c.substring(1)}: ${ingresos.porConcepto[c]!.toStringAsFixed(0)} CUP');
+        '- Transferencia: ${ingresos.transferencia.toStringAsFixed(0)} CUP');
+  }
+  b.writeln('- Total: ${ingresos.total.toStringAsFixed(0)} CUP');
+  for (final c in kConceptosC5) {
+    final v = ingresos.porConcepto[c]!;
+    if (v == 0) continue;
+    b.writeln(
+        '- ${c[0].toUpperCase()}${c.substring(1)}: ${v.toStringAsFixed(0)} CUP');
   }
   b
     ..writeln()

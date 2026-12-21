@@ -2186,7 +2186,11 @@ String textoReciboNomina({
   } else {
     b.writeln('Base: ${fmtMonto(base)} CUP');
   }
-  b.writeln('Comisión dosis: $dosis dosis = ${fmtMonto(comision)} CUP');
+  // 20×20 T3 · S08-61: la comisión en cero tampoco sale
+  // (el recibo sigue la misma regla de ceros).
+  if (comision != 0 || dosis != 0) {
+    b.writeln('Comisión dosis: $dosis dosis = ${fmtMonto(comision)} CUP');
+  }
   if (libroFallo) {
     // B-01: sin lectura del libro no hay cero que enseñar
     // (la tarjeta pinta «—») y el neto se rotula PARCIAL
@@ -2208,12 +2212,20 @@ String textoReciboNomina({
     // Yunque 1.37 (B-04): el signo del bono sale de
     // fmtBonoConSigno, como en la pantalla — el '+' fijo
     // imprimía «Bonos: +-500 CUP» con un bono negativo.
-    b.writeln('Bonos: ${fmtBonoConSigno(bonos)} CUP');
+    // S08-61: bonos, adelantos y deuda en cero NO se
+    // imprimen (fuera el «-+0 CUP» y el «-0 CUP»).
+    if (bonos != 0) {
+      b.writeln('Bonos: ${fmtBonoConSigno(bonos)} CUP');
+    }
     // 1.39 (Argón M5-08): adelantos negativo = devolución.
-    b.writeln(adelantosMes < 0
-        ? 'Devolución de adelanto: +${fmtMonto(-adelantosMes)} CUP'
-        : 'Adelantos del mes: -${fmtMonto(adelantosMes)} CUP');
-    b.writeln('Deuda arrastrada: -${fmtMonto(deudaEntrante)} CUP');
+    if (adelantosMes != 0) {
+      b.writeln(adelantosMes < 0
+          ? 'Devolución de adelanto: +${fmtMonto(-adelantosMes)} CUP'
+          : 'Adelantos del mes: -${fmtMonto(adelantosMes)} CUP');
+    }
+    if (deudaEntrante != 0) {
+      b.writeln('Deuda arrastrada: -${fmtMonto(deudaEntrante)} CUP');
+    }
     b.writeln('NETO ESTIMADO: ${fmtMonto(neto)} CUP');
     if (deudaRestante > 0) {
       b.writeln('Deuda que pasa al mes siguiente: '

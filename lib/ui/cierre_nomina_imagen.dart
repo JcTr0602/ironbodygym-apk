@@ -356,6 +356,13 @@ class ImagenCierreNomina extends StatelessWidget {
             : ('Adelantos', '−${fmtMonto(f.adelantos)} CUP'),
       if (f.deuda != 0) ('Deuda', '−${fmtMonto(f.deuda)} CUP'),
     ];
+    // 20×20 T3 · S08-73: un entrenador con TODOS los
+    // conceptos en cero se OMITE de la foto — antes
+    // quedaban su sello, un Divider huérfano y un
+    // «Neto 0 CUP» ocupando el cierre.
+    if (conceptos.isEmpty && f.neto == 0) {
+      return const SizedBox.shrink();
+    }
     // 1.39 (Argón M5-10): liquidada pero aún en cola = ámbar
     // y «Pendiente de sincronizar», no el verde consumado.
     final colorEstado = f.liquidada && !f.pendienteSync
