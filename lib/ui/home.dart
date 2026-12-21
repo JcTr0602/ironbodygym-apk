@@ -738,19 +738,29 @@ class _HomeScreenState extends State<HomeScreen>
     // diálogo de suspendido NO puede quedar pegada toda
     // la sesión: se libera, se registra y se sale sin
     // diálogo (la secuencia de arranque sigue).
-    final String? aviso;
+    // 20×20 T3 · S01-01: si el AVISO falla, el diálogo
+    // sale IGUAL, sin el bloque de aviso — el hecho de
+    // la suspensión no depende de ese cálculo, y salir
+    // sin diálogo dejaba al suspendido dentro de la
+    // app sin que nadie se lo dijera.
+    String? aviso;
     try {
       aviso = await avisoPerdidaAlCerrarSesion();
     } catch (e) {
-      _mostrandoDialogoSuspendido = false;
       AppLog.error('home', 'aviso_perdida_suspendido_fallo', d: '$e');
-      return;
+      aviso = null;
     }
     if (!mounted) {
       _mostrandoDialogoSuspendido = false;
       return;
     }
-    showDialog(
+    // 20×20 T3 · S01-02: el diálogo se ESPERA y la
+    // bandera se libera al cerrarse — antes el
+    // showDialog no se esperaba y la bandera quedaba
+    // pegada para siempre si el cierre de sesión
+    // fallaba (la verificación no volvía a ofrecerlo).
+    try {
+      await showDialog(
       context: context,
       barrierDismissible: false,
       // 1.35 (UI-12, oleada 1): con el diálogo de la casa.
@@ -790,22 +800,32 @@ class _HomeScreenState extends State<HomeScreen>
             texto: 'Cerrar sesión',
             expandido: false,
             onPressed: () async {
-              Navigator.pop(ctx);
-              // 1.49 (A7a-15): el cierre de sesión de este
-              // diálogo va esperado y guardado, como en
-              // _salir: un fallo no queda como error
-              // asíncrono sin rastro.
+              // 20×20 T3 · S01-03: primero se cierra la
+              // sesión (con el diálogo como velo) y
+              // DESPUÉS se cierra el diálogo — antes el
+              // pop iba primero y Home quedaba visible y
+              // tocable durante el cierre y la purga.
+              // 1.49 (A7a-15): el cierre va esperado y
+              // guardado, como en _salir: un fallo no
+              // queda como error asíncrono sin rastro.
               try {
                 await AuthService().signOut();
               } catch (e) {
                 AppLog.error('home', 'signout_suspendido_fallo',
                     d: '$e');
+              } finally {
+                if (ctx.mounted) Navigator.pop(ctx);
               }
             },
           ),
         ],
       ),
-    );
+      );
+    } finally {
+      // S01-02: la bandera se libera al cerrarse el
+      // diálogo, salga como salga.
+      _mostrandoDialogoSuspendido = false;
+    }
   }
 
   /// v1.3.0 (Gemini): caché en memoria 30s para evitar recargas
@@ -1348,7 +1368,13 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _dialogosDeArranque() async {
-    await _arranqueBloqueo();
+    // 20×20 T3 · S01-06: el paso de bloqueo va por la
+    // misma red que todos los demás (_pasoArranque):
+    // si algo escapara de su guarda propia, la
+    // secuencia sigue y el velo cae igual — antes iba
+    // desnudo y un fallo suyo dejaba el velo puesto
+    // sin reintento.
+    await _pasoArranque('bloqueo', _arranqueBloqueo);
     // Revisión terminada (con o sin pantalla de PIN de
     // por medio): el velo del arranque se levanta — lo
     // que sigue ya no es la ventana ciega de H-04.
