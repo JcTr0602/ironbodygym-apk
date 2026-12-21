@@ -658,6 +658,13 @@ class _AdminScreenState extends State<AdminScreen> {
           clientesPagados: pagosMes, bonos: bonosNom);
     } catch (_) {
       netoNomina = null;
+      // 20×20 T3 · S13-05: el fallo CUENTA como fallo de
+      // lectura de la carga — antes este catch crudo no
+      // pasaba por _seguro y la carga se marcaba fresca
+      // (y se cacheaba como buena) con la foto de nómina
+      // sin leer. El null se conserva (nunca un 0
+      // inventado); lo que cambia es la frescura.
+      _fallosLecturaCarga++;
     }
     // 1.29 (Oleada 5, D-23): el padrón id → nombre solo
     // se lee si algún ítem lo necesita (incidencias o
