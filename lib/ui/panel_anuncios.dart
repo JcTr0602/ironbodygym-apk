@@ -1818,6 +1818,12 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       error = 'El texto no puede pasar de 4000 caracteres.';
     } else if (_audiencia == 'especificos' && _elegidos.isEmpty) {
       error = 'Elige al menos un cliente para este anuncio.';
+    } else if (!const {'todos', 'clientes', 'invitados', 'especificos'}
+        .contains(_audiencia)) {
+      // 20×20 T3 · M17-04: el anuncio cargó sin audiencia
+      // reconocida — guardar exige elegirla a mano; no
+      // se convierte a «todos» en silencio.
+      error = 'Elige quién ve este anuncio.';
     } else if (_versionModo != 'todas' &&
         !esVersionJuzgable(_versionCtrl.text.trim())) {
       // VER-6: el filtro por versión exige una versión
@@ -1847,7 +1853,13 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 ? error
                 : null;
         _errorAudiencia =
-            (_audiencia == 'especificos' && _elegidos.isEmpty)
+            ((_audiencia == 'especificos' && _elegidos.isEmpty) ||
+                    !const {
+                      'todos',
+                      'clientes',
+                      'invitados',
+                      'especificos'
+                    }.contains(_audiencia))
                 ? error
                 : null;
       });

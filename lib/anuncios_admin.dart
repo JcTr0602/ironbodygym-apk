@@ -844,9 +844,12 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
           ? null
           : tituloCrudo,
       cuerpoMd: _texto(e['cuerpo_md']),
-      audiencia: _texto(e['audiencia']).isEmpty
-          ? 'todos'
-          : _texto(e['audiencia']),
+      // 20×20 T3 · M17-04: una audiencia AUSENTE ya no se
+      // parsea como 'todos' — contradecía la protección
+      // anti-alcance-total de audienciaTexto (A10-24·b):
+      // lo que no consta queda sin especificar y la
+      // tarjeta lo dice así, nunca «Todos» por defecto.
+      audiencia: _texto(e['audiencia']),
       clienteIds: ids,
       descartable: e['descartable'] != false,
       desde: _isoVentana(e['desde']),
