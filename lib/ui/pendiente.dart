@@ -2786,11 +2786,23 @@ class _EntrenadorCard extends StatelessWidget {
                                   color: AppColores.textoSecundario(
                                       context)))
                         else
-                          TextButton(
+                          // 20×20 T3 · S01-278: «Anular
+                          // recogida» lleva señal destructiva
+                          // (icono y color de error) — antes
+                          // era un TextButton plano junto al
+                          // monto protagonista.
+                          TextButton.icon(
                             onPressed: confirmando
                                 ? null
                                 : () => onAnularRecogida!(e),
-                            child: const Text('Anular recogida'),
+                            icon: Icon(Icons.undo_rounded,
+                                size: 16,
+                                color:
+                                    AppColores.errorTexto(context)),
+                            label: Text('Anular recogida',
+                                style: TextStyle(
+                                    color: AppColores.errorTexto(
+                                        context))),
                           ),
                       ],
                     ),
@@ -2816,7 +2828,11 @@ class _EntrenadorCard extends StatelessWidget {
                   ),
                 ),
                 _PliegueAcciones(
-                  titulo: 'Más acciones (5)',
+                  // 20×20 T3 · S01-276: el conteo del
+                  // pliegue cuenta las acciones que de
+                  // verdad nacen (la parcial y el liquidar
+                  // con arrastre son condicionales).
+                  titulo: 'Más acciones (${3 + ((totalCup > 0 || arrastreCup > 0.01) ? 1 : 0) + (arrastreCup > 0.01 ? 1 : 0)})',
                   children: [
                     // 1.37 (H4): registrar lo que el
                     // entrenador entrega en mano, sin salir
@@ -2862,18 +2878,31 @@ class _EntrenadorCard extends StatelessWidget {
                     // mismo: la hoja trae la liquidación
                     // completa (esperado canónico, entregado,
                     // moneda) sin navegar al Arqueo.
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        icon: const Icon(
-                            Icons.point_of_sale_rounded,
-                            size: 16),
-                        label: const Text('Liquidar con arrastre…'),
-                        onPressed:
-                            confirmando ? null : onLiquidarArrastre,
+                    // 20×20 T3 · S01-276: la opción solo
+                    // nace si HAY arrastre que liquidar con
+                    // él — con arrastre en cero, el camino
+                    // es «Liquidar en arqueo…» y esta fila
+                    // prometía un arrastre inexistente.
+                    if (arrastreCup > 0.01) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          icon: const Icon(
+                              Icons.point_of_sale_rounded,
+                              size: 16),
+                          // 20×20 T3 · S01-274: el rótulo
+                          // dice DÓNDE se liquida (aquí, sin
+                          // salir) frente al de arqueo (que
+                          // NAVEGA): antes diferían solo en
+                          // la última palabra.
+                          label: const Text(
+                              'Liquidar aquí con arrastre…'),
+                          onPressed:
+                              confirmando ? null : onLiquidarArrastre,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
+                      const SizedBox(height: 4),
+                    ],
                     // 1.25 T70: Liquidar es el paso final del
                     // flujo en esta misma pantalla: abre el
                     // arqueo de este entrenador (adelantos,
@@ -2883,7 +2912,7 @@ class _EntrenadorCard extends StatelessWidget {
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         icon: const Icon(
-                            Icons.account_balance_wallet_rounded,
+                            Icons.open_in_new_rounded,
                             size: 16),
                         label: const Text('Liquidar en arqueo…'),
                         // 1.36 H-C2 (136-673): mientras se
