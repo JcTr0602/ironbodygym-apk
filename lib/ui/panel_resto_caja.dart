@@ -182,7 +182,13 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
             d: '$e');
         rosterDegradado = true;
       }
+      // 20×20 T3 · S06-79: el respaldo por cobradores
+      // también es roster DEGRADADO aunque no haya
+      // excepción — si el meta falta o vino vacío, la
+      // lista sale de los cobros del mes y la nómina
+      // puede venir incompleta igual: se marca también.
       if (personas.isEmpty) {
+        rosterDegradado = true;
         final yo = AuthService().telegramId;
         final nombres = <int, String>{};
         for (final p in await LocalDb.instance.pagosDelMes(mes)) {
