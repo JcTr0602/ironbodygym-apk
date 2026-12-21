@@ -164,7 +164,11 @@ class CongelacionGestion {
   /// Sin fin conocido, una pausa ya empezada sigue en
   /// curso (abierta), no terminada.
   bool enCursoEn(DateTime hoy) {
-    if (!esAprobada) return false;
+    // 20×20 T5 · M18-02: una pausa CERRADA no está en
+    // curso aunque el reloj caiga dentro de su rango
+    // (esVigenteCerrable ya lo exigía: la misma fila
+    // salía «En curso» y contaba como congelada).
+    if (!esAprobada || cerrada) return false;
     final inicio = inicioAnunciado;
     if (inicio == null) return false;
     final h = DateTime.utc(hoy.year, hoy.month, hoy.day);
@@ -225,6 +229,9 @@ class CongelacionGestion {
         return 'Cancelada';
       case 'aprobada':
         if (materializada) return 'Terminada · días aplicados';
+        // 20×20 T5 · M18-02: cerrada = terminada,
+        // nunca «En curso».
+        if (cerrada) return 'Terminada · cerrada';
         // F1E-23: el inicio es el ANUNCIADO (efectivo o
         // pedido): con el efectivo nulo la etiqueta ya no
         // cae a un «Aprobada» genérico que contradice a
@@ -422,15 +429,24 @@ class CongelacionesService {
           error: mensajeListarCongelacionesFallido(null),
         );
       }
-      return (
-        ok: true,
-        datos: [
-          for (final e in cruda)
-            CongelacionGestion.fromJson(
-                Map<String, dynamic>.from(e as Map)),
-        ],
-        error: null,
-      );
+      final parsed = [
+        for (final e in cruda)
+          CongelacionGestion.fromJson(
+              Map<String, dynamic>.from(e as Map)),
+      ];
+      // 20×20 T5 · M18-04: una entrada sin id o sin
+      // cliente parseaba a una «pendiente» accionable
+      // fantasma (id '', clienteId 0): eso es contrato
+      // roto del servidor, no una congelación — FALLO
+      // visible, como las entradas no-Map de F1E-23.
+      if (parsed.any((c) => c.id.isEmpty || c.clienteId <= 0)) {
+        return (
+          ok: false,
+          datos: const <CongelacionGestion>[],
+          error: mensajeListarCongelacionesFallido(null),
+        );
+      }
+      return (ok: true, datos: parsed, error: null);
     }
     return (
       ok: false,
@@ -507,11 +523,20 @@ class CongelacionesService {
       // (ok:true, datos:null) y la sección desaparecía
       // como si no hubiera pausa.
       if (res is Map && res['ok'] == true) {
+        // 20×20 T5 · M18-01 (MATIZADO): «sin aprobada»
+        // es la clave AUSENTE o null (diseño
+        // documentado); una 'aprobada' PRESENTE pero
+        // malformada (no-Map) es contrato roto: FALLO,
+        // no «sin pausa».
+        if (!res.containsKey('aprobada') ||
+            res['aprobada'] == null) {
+          return (ok: true, datos: null);
+        }
         final a = res['aprobada'];
-        return (
-          ok: true,
-          datos: a is Map ? Map<String, dynamic>.from(a) : null,
-        );
+        if (a is Map) {
+          return (ok: true, datos: Map<String, dynamic>.from(a));
+        }
+        return (ok: false, datos: null);
       }
       return (ok: false, datos: null);
     } catch (_) {

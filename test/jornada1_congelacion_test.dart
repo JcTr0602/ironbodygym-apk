@@ -62,6 +62,15 @@ Future<void> _sembrarPausaEnCurso() async {
 /// aviso previo vive.
 Future<void> _sembrarPausaEnCursoAlDia() async {
   final hoy = ahoraHabana();
+  // 20×20 T5 · S05-41: el consentimiento de
+  // congelación se pide tras validar el cobro — el
+  // flujo necesita las tarifas sembradas para llegar
+  // hasta él (antes el consentimiento iba primero y
+  // este test no las necesitaba).
+  await LocalDb.instance.setAjustes({
+    'efectivo': 2000,
+    'transferencia': 2500,
+  });
   await LocalDb.instance.upsertMirror('clientes', 20, {
     'id': 20,
     'nombre': 'Pausa Jornada',
@@ -168,7 +177,7 @@ void main() {
       // El aviso va ANTES del diálogo de pago, con la
       // consecuencia en sencillo y las dos salidas.
       expect(find.text('Cliente en congelación'), findsOneWidget);
-      expect(find.textContaining('ya no se le devolverán'),
+      expect(find.textContaining('no se le devolverán'),
           findsOneWidget);
       expect(find.text('Cobrar de todos modos'), findsOneWidget);
       expect(find.text('Pago — Pausa Jornada'), findsNothing,

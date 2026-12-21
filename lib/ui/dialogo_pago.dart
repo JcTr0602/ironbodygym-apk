@@ -252,10 +252,12 @@ String _etiquetaPeriodo(PeriodoSel s) {
 bool clienteEnCongelacionParaCobro(Map<String, dynamic> cliente,
     {Set<int> idsPausaNueva = const {}}) {
   if ((cliente['estado'] as String?) == 'congelado') return true;
-  // El id del espejo puede llegar como texto (misma
-  // normalización que motivoBloqueoEdicion, H-C3).
-  final id = int.tryParse('${cliente['id'] ?? ''}');
-  return id != null && idsPausaNueva.contains(id);
+  // 20×20 T5 · S05-43: el id se lee con el lector
+  // tolerante del cobro (idClienteCobro: 10.0 y '10.0'
+  // también son 10) — el int.tryParse a pelo dejaba
+  // pasar la pausa nueva justo en los ids decimales.
+  final id = idClienteCobro(cliente);
+  return id > 0 && idsPausaNueva.contains(id);
 }
 
 /// Yunque 1.37 (E-01, ALTA): EL aviso «Cliente en congelación»
@@ -294,6 +296,14 @@ Future<bool> confirmarCobroEnCongelacion(
   // cobro.
   final enCongelacion = clienteEnCongelacionParaCobro(cliente,
       idsPausaNueva: idsPausaNueva);
+  // 20×20 T5 · S05-46: la consecuencia es UNA sola
+  // redacción compartida por los tres avisos (antes
+  // tres textos de 40-55 palabras casi duplicados que
+  // podían divergir al tocar uno).
+  const consecuenciaCongelacion =
+      'Si le cobras, su vigencia se relanza desde este '
+      'pago y los días de pausa restantes no se le '
+      'devolverán.';
   if (!pausaVerificada && enCongelacion) {
     if (!context.mounted) return false;
     return DialogoApp.confirmar(context,
@@ -301,9 +311,7 @@ Future<bool> confirmarCobroEnCongelacion(
         mensaje: 'No se pudo comprobar la congelación en '
             'el espejo local (fallo de lectura) y, por el '
             'registro guardado, este cliente consta en '
-            'congelación. Si le cobras, su vigencia se '
-            'relanza desde este pago y los días de pausa '
-            'restantes no se le devolverán.',
+            'congelación. $consecuenciaCongelacion',
         aceptar: 'Cobrar de todos modos',
         cancelar: 'Cancelar');
   }
@@ -314,9 +322,7 @@ Future<bool> confirmarCobroEnCongelacion(
         mensaje: 'No se pudo comprobar si este cliente '
             'está en congelación aprobada (fallo de '
             'lectura local). Si le cobras y estaba en '
-            'pausa, su vigencia se relanza desde este '
-            'pago y los días de pausa restantes no se le '
-            'devolverán.',
+            'pausa: $consecuenciaCongelacion',
         aceptar: 'Cobrar de todos modos',
         cancelar: 'Cancelar');
     if (!sigue) return false;
@@ -335,10 +341,8 @@ Future<bool> confirmarCobroEnCongelacion(
   // sitio.)
   final sigue = await DialogoApp.confirmar(context,
       titulo: 'Cliente en congelación',
-      mensaje: 'Este cliente está en congelación. Si le '
-          'cobras ahora, su vigencia se relanza desde '
-          'este pago y los días de congelación que queden '
-          'desde hoy ya no se le devolverán.',
+      mensaje: 'Este cliente está en congelación. '
+          '$consecuenciaCongelacion',
       aceptar: 'Cobrar de todos modos',
       cancelar: 'Cancelar');
   return sigue;
@@ -366,12 +370,12 @@ Future<Map<String, dynamic>?> pagoDialogo(
 
 Future<Map<String, dynamic>?> _pagoDialogoReal(
     BuildContext context, Map<String, dynamic> cliente) async {
-  // Yunque 1.37 (E-01): aviso de congelación ANTES de abrir
-  // el diálogo de pago, en el único embudo por el que pasan
-  // todos los cobros. Si el usuario cancela, no hay cobro.
-  if (!await confirmarCobroEnCongelacion(context, cliente)) {
-    return null;
-  }
+  // 20×20 T5 · S05-41: el consentimiento de congelación
+  // se pide DESPUÉS de validar que el cobro es viable
+  // (ajustes, tipos y precios ya cargados abajo) y justo
+  // antes de abrir el Paso 1 — antes se pedía primero y
+  // el cobro podía abortar después por una tarifa
+  // ausente, con el consentimiento ya dado para nada.
   if (!context.mounted) return null;
   final aj = await LocalDb.instance.getAjustes();
   // Yunque B (YB-DIN-02): lector tolerante de la casa — el
@@ -673,6 +677,14 @@ Future<Map<String, dynamic>?> _pagoDialogoReal(
   // devuelve la selección y las elecciones del paso.
   // (1.37, 137-25: el atajo «directo a la vista previa» de
   // repetir el cobro se retiró con el resto de la rama.)
+  if (!context.mounted) return null;
+  // Yunque 1.37 (E-01) + T5 · S05-41: aviso de
+  // congelación en el único embudo, tras las
+  // validaciones y antes de abrir el Paso 1. Si el
+  // usuario cancela, no hay cobro.
+  if (!await confirmarCobroEnCongelacion(context, cliente)) {
+    return null;
+  }
   if (!context.mounted) return null;
   final paso1 = await showDialog<_ResultadoPaso1Pago>(
       context: context,
