@@ -983,8 +983,14 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
     context,
     tipo: 'pago_mensual',
     coincide: (p) => pagoPareceDuplicado(p, payload),
-    descripcion:
-        'otro cobro a $nombreCliente por ${fmtMonto(monto)} CUP',
+    // 20×20 T5 · S05-91: el aviso de duplicado identifica
+    // el cobro con periodo y método, no solo cliente e
+    // importe (dos cobros del mismo importe el mismo día
+    // eran indistinguibles en el aviso).
+    descripcion: 'otro cobro a $nombreCliente por '
+        '${fmtMonto(monto)} CUP '
+        '(${periodoTextoPreview(payload)}, '
+        '${metodoTextoPreview(payload)})',
   );
   if (!sigueCobro || !context.mounted) return ResultadoCobro.cancelado;
   final respuestaPreview =

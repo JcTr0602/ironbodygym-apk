@@ -1126,9 +1126,27 @@ class _PendienteScreenState extends State<PendienteScreen> {
   /// recogió; el monto se compone FIFO (arrastre primero,
   /// luego los pagos más viejos) y se encola como
   /// liquidar_caja, sin partir ningún pago.
+  /// 20×20 T5 · S01-260: la guarda se toma SÍNCRONA al
+  /// entrar, antes de los awaits de preparación (foto,
+  /// arqueo) y de abrir la hoja — antes solo se miraba
+  /// _confirmando sin ponerlo hasta confirmar, y un doble
+  /// toque lanzaba dos flujos de cobro parcial. Mismo
+  /// patrón A5d-19 de _confirmarPorIds.
   Future<void> _abrirCobrarParcial(
       EntrenadorPendiente ent) async {
     if (!_esDueno || _confirmando) return;
+    setState(() => _confirmando = true);
+    try {
+      await _abrirCobrarParcialReal(ent);
+    } finally {
+      if (mounted && _confirmando) {
+        setState(() => _confirmando = false);
+      }
+    }
+  }
+
+  Future<void> _abrirCobrarParcialReal(
+      EntrenadorPendiente ent) async {
     final tid = int.tryParse(ent.trainerTelegramId);
     // 1.36 H-C2 (136-672): sin id numérico no se sale en
     // silencio: el toque recibe su respuesta.
@@ -1214,7 +1232,17 @@ class _PendienteScreenState extends State<PendienteScreen> {
         arrastre: fresca.arrastre,
         monto: monto);
     if (comp == null) {
-      mostrarSnack(context, 'Cantidad inválida para el pendiente actual.', significado: SignificadoChip.error);
+      // 20×20 T5 · M07-12: el snack dice el MOTIVO del
+      // compositor (supera el pendiente / importe no
+      // positivo / fila ilegible / arrastre negativo), no
+      // un «cantidad inválida» genérico.
+      mostrarSnack(context,
+          motivoCobroParcialInvalido(
+                  filasFifo: fresca.filas,
+                  arrastre: fresca.arrastre,
+                  monto: monto) ??
+              'Cantidad inválida para el pendiente actual.',
+          significado: SignificadoChip.error);
       return;
     }
     setState(() => _confirmando = true);

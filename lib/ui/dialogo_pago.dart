@@ -344,7 +344,27 @@ Future<bool> confirmarCobroEnCongelacion(
   return sigue;
 }
 
+/// 20×20 T5 · S05-44: guarda de reentrada del PROPIO
+/// embudo de cobro — la preparación (ajustes, tipos,
+/// tarifas especiales) lleva varios awaits antes de abrir
+/// el Paso 1 y un doble toque en cualquier llamador podía
+/// lanzar dos preparaciones y dos diálogos. La guarda no
+/// depende ya de cada llamador: vive aquí, se toma
+/// síncrona y se suelta al cerrar el flujo.
+bool _pagoDialogoEnCurso = false;
+
 Future<Map<String, dynamic>?> pagoDialogo(
+    BuildContext context, Map<String, dynamic> cliente) async {
+  if (_pagoDialogoEnCurso) return null;
+  _pagoDialogoEnCurso = true;
+  try {
+    return await _pagoDialogoReal(context, cliente);
+  } finally {
+    _pagoDialogoEnCurso = false;
+  }
+}
+
+Future<Map<String, dynamic>?> _pagoDialogoReal(
     BuildContext context, Map<String, dynamic> cliente) async {
   // Yunque 1.37 (E-01): aviso de congelación ANTES de abrir
   // el diálogo de pago, en el único embudo por el que pasan

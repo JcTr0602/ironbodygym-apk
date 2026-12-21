@@ -296,7 +296,13 @@ class _PagoScreenState extends State<PagoScreen> {
     // foto vieja no toca el estado compartido (en especial
     // _anulacionesVivas, que manda sobre «Deshacer»).
     if (gen != _genDatos) return;
-    _anulacionesVivas =
+    // 20×20 T5 · S05-02: el conjunto se construye en LOCAL
+    // y se asigna de una vez tras el chequeo de generación
+    // — antes se asignaba el campo tras el await y se
+    // mutaba con las ops, de modo que una carga vieja
+    // pisaba el conjunto que _ultimoMio («Deshacer») lee
+    // aunque su generación ya hubiera perdido.
+    final anulacionesNuevas =
         await LocalDb.instance.pagosAnuladosEnCola();
     if (gen != _genDatos) return;
     for (final op in opsVivas) {
@@ -305,9 +311,10 @@ class _PagoScreenState extends State<PagoScreen> {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
         final pid = (p['pago_id'] as num?)?.toInt();
-        if (pid != null) _anulacionesVivas.add(pid);
+        if (pid != null) anulacionesNuevas.add(pid);
       } catch (_) {}
     }
+    _anulacionesVivas = anulacionesNuevas;
 
     // P1#15: una sola mirrorPorIds para todos los clientes, en vez
     // de un clientePorId por cobro dentro de los bucles.

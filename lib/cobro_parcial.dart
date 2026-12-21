@@ -98,15 +98,55 @@ double _redondear2(double v) => (v * 100).roundToDouble() / 100;
 bool montoCobroParcialValido(double? monto, double total) =>
     monto != null && monto > 0 && monto <= _redondear2(total);
 
+/// 20×20 T5 · M07-12: el MOTIVO por el que un cobro
+/// parcial no compone — antes `componerCobroParcial`
+/// devolvía null indistinto para cuatro causas y la hoja
+/// solo podía decir «cantidad inválida». Null = compone.
+/// Las causas, en el orden en que el compositor las corta.
+String? motivoCobroParcialInvalido({
+  required List<FilaCobro> filasFifo,
+  required double arrastre,
+  required double monto,
+}) {
+  if (!monto.isFinite) return 'El importe no es un número válido.';
+  if (monto <= 0) return 'El importe debe ser mayor que cero.';
+  if (!arrastre.isFinite ||
+      filasFifo.any((f) => !f.monto.isFinite)) {
+    return 'Hay movimientos con un importe ilegible: no se '
+        'puede componer el cobro.';
+  }
+  if (arrastre < 0) {
+    return 'El saldo arrastrado es negativo: revísalo '
+        'antes de cobrar.';
+  }
+  final vistas = <String>{};
+  var total = arrastre;
+  for (final f in filasFifo) {
+    if (vistas.add('${f.tabla}|${f.id}')) total += f.monto;
+  }
+  if (_redondear2(monto) > _redondear2(total)) {
+    return 'El importe supera el pendiente total.';
+  }
+  return null;
+}
+
 /// Compone el cobro parcial. Devuelve null si el monto
 /// es inválido: no finito, <= 0 o mayor que el pendiente
-/// total (arrastre + suma de filas).
+/// total (arrastre + suma de filas). El motivo concreto
+/// lo da [motivoCobroParcialInvalido] (M07-12).
 CobroParcialCompuesto? componerCobroParcial({
   required List<FilaCobro> filasFifo,
   required double arrastre,
   required double monto,
 }) {
-  if (!monto.isFinite || monto <= 0) return null;
+  if (motivoCobroParcialInvalido(
+        filasFifo: filasFifo,
+        arrastre: arrastre,
+        monto: monto,
+      ) !=
+      null) {
+    return null;
+  }
   // DIN2-5-05 (1.49, pata segura del contrato débil de
   // FilaCobro): el compositor puro ya no confía a ciegas en
   // la foto — un arrastre o un monto de fila NO finitos

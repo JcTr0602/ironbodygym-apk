@@ -395,7 +395,7 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     return uuid;
   }
 
-  void _trasGuardar(String? uuid, int cantidad) {
+  Future<void> _trasGuardar(String? uuid, int cantidad) async {
     // 1.25 T68: micro-animación de confirmación en la
     // tarjeta (además del snack y la vibración).
     if (mounted) {
@@ -408,7 +408,11 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
         if (mounted) setState(() => _recienRegistrado = false);
       });
     }
-    _cargarHoy();
+    // 20×20 T5 · S05-19: la recarga se ESPERA (y los dos
+    // llamadores la esperan a su vez): el chequeo de
+    // duplicados de _guardarOp lee _hoy, y sin este await
+    // juzgaba sobre la lista de antes del guardado.
+    await _cargarHoy();
     SyncEngine.instance.push();
     // v1.2.6 (Gemini): confirmación háptica al cobrar.
     vibrarConfirmacion();
@@ -503,7 +507,7 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
       if (uuid == null) return;
       _notaCtrl.clear();
       setState(() => _cantidad = 1);
-      _trasGuardar(uuid, cantGuardada);
+      await _trasGuardar(uuid, cantGuardada);
     } catch (e) {
       AppLog.error('ui', 'pago_diario_guardar_fallo', d: '$e');
       if (mounted) {
@@ -516,7 +520,9 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     }
   }
 
-  /// Botón rápido: registra 1 pago de un toque.
+  /// Botón rápido: registra la cantidad elegida de un
+  /// toque (S05-17: la misma cantidad que el camino
+  /// completo, no un 1 fijo).
   Future<void> _rapido() async {
     if (_guardando) return;
     // 1.50 A5b-14: el atajo pasa por la MISMA guarda de
@@ -553,15 +559,21 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
       // la nota escrita — antes llamaba _guardarOp SIN nota y
       // la nota del usuario se perdía en silencio en el camino
       // más usado. Se consume y se limpia igual que en _guardar.
+      // 20×20 T5 · S05-17: el atajo registra LA CANTIDAD
+      // ELEGIDA (_cantidad), como el camino completo — antes
+      // fijaba 1 y la cantidad tecleada se ignoraba en el
+      // camino más usado.
+      final cantRapida = _cantidad;
       final uuid = await _guardarOp(
-        cantidad: 1,
+        cantidad: cantRapida,
         nota: _notaCtrl.text.trim().isEmpty
             ? null
             : _notaCtrl.text.trim(),
       );
       if (uuid == null) return;
       _notaCtrl.clear();
-      _trasGuardar(uuid, 1);
+      setState(() => _cantidad = 1);
+      await _trasGuardar(uuid, cantRapida);
     } catch (e) {
       AppLog.error('ui', 'pago_diario_rapido_fallo', d: '$e');
       if (mounted) {
