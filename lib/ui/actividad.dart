@@ -5228,8 +5228,14 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
     fMonto = widget.monto;
     mMin = widget.montoMin;
     mMax = widget.montoMax;
-    minCtrl = TextEditingController(text: mMin?.toStringAsFixed(0) ?? '');
-    maxCtrl = TextEditingController(text: mMax?.toStringAsFixed(0) ?? '');
+    // 20×20 T3 · S01-192: la siembra sale de fmtMontoEditable
+    // (centavos fieles, re-parseable por parseMontoFiltro):
+    // con toStringAsFixed(0) un filtro de 1500,50 reabría como
+    // «1501» y el rango aplicado cambiaba sin tocarlo.
+    minCtrl = TextEditingController(
+        text: mMin == null ? '' : fmtMontoEditable(mMin));
+    maxCtrl = TextEditingController(
+        text: mMax == null ? '' : fmtMontoEditable(mMax));
     rIni = widget.rangoIni;
     rFin = widget.rangoFin;
     _guardadosLocales = List.of(widget.guardados);
