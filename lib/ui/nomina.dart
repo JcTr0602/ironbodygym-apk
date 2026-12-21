@@ -732,6 +732,15 @@ class _NominaScreenState extends State<NominaScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
+        // 20×20 T2 · S08-04: la foto es la protagonista —
+        // el diálogo va a ancho casi completo (los insets
+        // y el padding por defecto de AlertDialog le
+        // comían ~128 dp a una imagen que existe para
+        // leerse y compartirse).
+        insetPadding: const EdgeInsets.symmetric(
+            horizontal: AppEspacio.md, vertical: AppEspacio.lg),
+        contentPadding: const EdgeInsets.fromLTRB(
+            AppEspacio.md, AppEspacio.sm, AppEspacio.md, 0),
         title: Text(solo == null
             ? 'Foto del cierre de mes'
             : 'Foto de ${filas.first.nombre}'),
@@ -752,15 +761,41 @@ class _NominaScreenState extends State<NominaScreen> {
           // 1.36 CAMPO C-2: desde la vista conjunta, saltar
           // a la foto de un solo entrenador sin volver a la
           // pantalla (el otro sitio es su tarjeta).
-          if (solo == null)
-            for (final e in porEnt.entries)
-              TextButton(
-                onPressed: () {
-                  Navigator.of(ctx).pop();
-                  _mostrarFotoCierre(solo: e.key);
-                },
-                child: Text('Solo ${e.value.nombre}'),
+          // S08-04: los «Solo …» van PLEGADOS en un menú —
+          // como botones sueltos eran una acción por
+          // entrenador junto a Cerrar y Compartir, y la
+          // fila de acciones se comía el diálogo.
+          if (solo == null && porEnt.isNotEmpty)
+            PopupMenuButton<String>(
+              tooltip: 'Foto de un solo entrenador',
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppEspacio.sm,
+                    vertical: AppEspacio.xs),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Solo uno',
+                        style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.primary)),
+                    Icon(Icons.arrow_drop_down_rounded,
+                        size: 20,
+                        color: Theme.of(ctx).colorScheme.primary),
+                  ],
+                ),
               ),
+              onSelected: (k) {
+                Navigator.of(ctx).pop();
+                _mostrarFotoCierre(solo: k);
+              },
+              itemBuilder: (ctx) => [
+                for (final e in porEnt.entries)
+                  PopupMenuItem<String>(
+                    value: e.key,
+                    child: Text('Solo ${e.value.nombre}'),
+                  ),
+              ],
+            ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cerrar'),
@@ -2871,6 +2906,26 @@ class _NominaScreenState extends State<NominaScreen> {
         : 'de la caja del turno';
     final metodo = '${e['metodo'] ?? 'efectivo'}';
     final nota = '${e['nota'] ?? ''}';
+    // 20×20 T2 · S08-30: las dos acciones ocasionales de
+    // la fila, con sus guardas de siempre, calculadas una
+    // vez — abajo viven plegadas en un solo menú ⋮.
+    // P-GES-32 (GES-204 A-09): en un mes pasado cerrado
+    // (solo lectura) no se ofrece anular/corregir para que
+    // el servicio lo rechace al final del recorrido.
+    final puedeAnular = esDueno &&
+        !liquidada &&
+        !_soloLectura &&
+        !esReverso &&
+        !estaAnulado &&
+        !anulacionPendiente &&
+        id != null;
+    // W3 (1.20): corregir el origen exige además que no
+    // haya corrección en curso y que haya a dónde moverlo
+    // (sin sentido si ya es fondo_dueno por transferencia).
+    final puedeCorregir = puedeAnular &&
+        !correccionPendiente &&
+        ('${e['origen'] ?? 'caja_turno'}' == 'caja_turno' ||
+            metodo == 'efectivo');
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: Row(
@@ -2930,21 +2985,26 @@ class _NominaScreenState extends State<NominaScreen> {
               textAlign: TextAlign.end,
             ),
           ),
-          if (esDueno &&
-              !liquidada &&
-              // P-GES-32 (GES-204 A-09): en un mes pasado
-              // cerrado (solo lectura) la pantalla ya no
-              // ofrece anular/corregir para que el servicio
-              // lo rechace al final del recorrido.
-              !_soloLectura &&
-              !esReverso &&
-              !estaAnulado &&
-              !anulacionPendiente &&
-              id != null)
-            IconButton(
-              icon: const Icon(Icons.undo_rounded, size: 18),
-              tooltip: 'Anular adelanto',
-              onPressed: () async {
+          // S08-30: un solo hueco de acción al final de la
+          // fila — el importe queda siempre en el mismo
+          // sitio haya o no acciones.
+          if (puedeAnular || puedeCorregir)
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert_rounded, size: 20),
+              tooltip: 'Acciones del adelanto',
+              onSelected: (v) async {
+                if (v == 'corregir') {
+                  await _dialogoCorregirOrigen(context, e,
+                      entrenadorId: entrenadorId,
+                      mesNomina: mesNomina);
+                  return;
+                }
+                // v == 'anular': el flujo de siempre.
+                // (id viaja capturado: puedeAnular ya exigió
+                // id != null, pero el compilador no promueve
+                // a través de la bandera.)
+                final idAnular = id;
+                if (idAnular == null) return;
                 // N-7 (1.22): guarda anti-doble toque.
                 if (_operando) return;
                 _operando = true;
@@ -2975,7 +3035,7 @@ class _NominaScreenState extends State<NominaScreen> {
                   );
                   if (ok != true) return;
                   try {
-                    await AdelantosService.instance.anular(id,
+                    await AdelantosService.instance.anular(idAnular,
                         entrenadorId: entrenadorId,
                         mesNomina: mesNomina);
                   } catch (err) {
@@ -2992,26 +3052,18 @@ class _NominaScreenState extends State<NominaScreen> {
                   _operando = false;
                 }
               },
-            ),
-          // W3 (1.20): corregir el origen (solo dueño, mes sin
-          // liquidar; mismas guardas que anular). Sin sentido
-          // si ya es fondo_dueno por transferencia: no hay a
-          // dónde moverlo.
-          if (esDueno &&
-              !liquidada &&
-              !_soloLectura &&
-              !esReverso &&
-              !estaAnulado &&
-              !anulacionPendiente &&
-              !correccionPendiente &&
-              id != null &&
-              ('${e['origen'] ?? 'caja_turno'}' == 'caja_turno' ||
-                  metodo == 'efectivo'))
-            IconButton(
-              icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-              tooltip: 'Corregir origen',
-              onPressed: () => _dialogoCorregirOrigen(context, e,
-                  entrenadorId: entrenadorId, mesNomina: mesNomina),
+              itemBuilder: (ctx) => [
+                if (puedeAnular)
+                  const PopupMenuItem<String>(
+                    value: 'anular',
+                    child: Text('Anular adelanto'),
+                  ),
+                if (puedeCorregir)
+                  const PopupMenuItem<String>(
+                    value: 'corregir',
+                    child: Text('Corregir origen'),
+                  ),
+              ],
             ),
         ],
       ),
