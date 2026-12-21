@@ -138,6 +138,14 @@ class _VentaSuplementoInscripcionScreenState
   // se cobra aparte, en efectivo (ver el constructor del payload).
   String _metodo = 'efectivo'; // 'efectivo' | 'transferencia'
   bool _promoActiva = false;
+  // 20×20 T2 · S04-120: «aún no cargado» no es «no activa /
+  // sin importe»: hasta que la lectura de ajustes se
+  // asienta (éxito o error), la promo y las mensualidades
+  // se desconocen y «Revisar» queda bloqueado — antes el
+  // botón vivía desde el primer frame con la promo en
+  // false y la mensualidad en null, y la revisión podía
+  // abrirse sobre esos valores de arranque.
+  bool _ajustesCargados = false;
   // F2B-13 (046-01 ALTA): la mensualidad inicial SÍ se cobra al
   // inscribir: su importe se lee de los ajustes y se pinta en
   // la pantalla y en la confirmación (antes no aparecía en
@@ -188,11 +196,17 @@ class _VentaSuplementoInscripcionScreenState
           _mensualEfectivo = montoAjusteTolerante(aj['mensualidad']);
           _mensualTransferencia =
               montoAjusteTolerante(aj['transferencia']);
+          _ajustesCargados = true;
         });
       }
     }, onError: (Object e) {
       AppLog.error('venta_suplemento_inscripcion', 'ajustes_fallo',
           d: '$e');
+      // S04-120: con error la lectura también se asienta
+      // (la pantalla ya avisa y el servidor calcula el
+      // precio): bloquear para siempre sería peor que el
+      // aviso que ya existe.
+      if (mounted) setState(() => _ajustesCargados = true);
       if (mounted) {
         mostrarSnack(context,
             'No se pudo leer la mensualidad vigente: el total '
@@ -815,15 +829,19 @@ class _VentaSuplementoInscripcionScreenState
                 BotonPrimario(
                   texto: _guardando
                       ? 'Revisando…'
-                      // F3B-13 (1.48): el primario del
-                      // formulario ya no confirma: abre el
-                      // paso «Revisar» en la misma pantalla.
-                      // El importe de la venta sigue a la
-                      // vista en la banda del producto y en
-                      // el recibo de la revisión (P-GES-47
-                      // se conserva ahí: el «Confirmar…»
-                      // nombra la acción completa).
-                      : 'Revisar la inscripción + venta',
+                      // S04-120: sin los ajustes leídos, el
+                      // botón lo dice y no abre la revisión.
+                      : !_ajustesCargados
+                          ? 'Leyendo la mensualidad…'
+                          // F3B-13 (1.48): el primario del
+                          // formulario ya no confirma: abre el
+                          // paso «Revisar» en la misma pantalla.
+                          // El importe de la venta sigue a la
+                          // vista en la banda del producto y en
+                          // el recibo de la revisión (P-GES-47
+                          // se conserva ahí: el «Confirmar…»
+                          // nombra la acción completa).
+                          : 'Revisar la inscripción + venta',
                   // 1.36 H-B3 (136-718): progreso visible al
                   // registrar (indicador del botón de la casa).
                   cargando: _guardando,
@@ -831,7 +849,9 @@ class _VentaSuplementoInscripcionScreenState
                   // cantidad supera el stock del snapshot (el pre-chequeo
                   // en _confirmar relee el stock vivo antes de confirmar).
                   onPressed:
-                      (_guardando || motivoStock != null) ? null : _confirmar,
+                      (_guardando || motivoStock != null || !_ajustesCargados)
+                          ? null
+                          : _confirmar,
                 ),
               ],
             );
