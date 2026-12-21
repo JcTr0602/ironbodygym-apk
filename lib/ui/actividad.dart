@@ -1064,6 +1064,31 @@ bool conProblemaDeSubidaActividad(Map<String, dynamic> a) {
   return e == 'error' || e == 'necesita_revision' || e == 'rechazada';
 }
 
+/// ACT-153 P-11: la acción del panel de deslizamiento de
+/// una fila, en su orden de prioridad (diseño §8):
+/// 1) op en cola con error → reintentar;
+/// 2) a revisar o rechazada → ver motivo (el detalle);
+/// 3) cobro publicado con recibo viable → WhatsApp;
+/// 4) el resto → ninguna (sin affordance falsa).
+/// [reciboViable] lo resuelve la fila con las MISMAS
+/// condiciones del botón del detalle (cliente no
+/// protegido, teléfono presente, no pendiente y cobro del
+/// servidor). Pura.
+enum AccionPanelActividad { ninguna, reintentar, verMotivo, whatsapp }
+
+AccionPanelActividad accionPanelActividad(Map<String, dynamic> a,
+    {required bool reciboViable}) {
+  if (a['_en_cola'] == true) {
+    final e = '${a['_estado_op'] ?? ''}';
+    if (e == 'error') return AccionPanelActividad.reintentar;
+    if (e == 'necesita_revision' || e == 'rechazada') {
+      return AccionPanelActividad.verMotivo;
+    }
+  }
+  if (reciboViable) return AccionPanelActividad.whatsapp;
+  return AccionPanelActividad.ninguna;
+}
+
 /// AUD-ACT-152 A-09 (1.53): el parser de RESPALDO de los
 /// montos del feed (filas de puente viejo sin monto_cup /
 /// monto_usd estructurados). Suma los importes con moneda
@@ -1334,6 +1359,11 @@ class _ActividadScreenState extends State<ActividadScreen>
   String? _chipRapido;
   final _scrollChipsRapidos = ScrollController();
   final _keysChipsRapidos = <String, GlobalKey>{};
+  // ACT-153 P-11: la fila con el panel de deslizamiento
+  // abierto (su id); solo una a la vez y el scroll
+  // vertical lo cierra.
+  String? _filaAbiertaId;
+  final _scrollLista = ScrollController();
   // v1.3.7 (Fase 2, B2): tasa USD→CUP del día (ajustes) para comparar
   // montos en una sola moneda. Se carga en _cargar().
   double _tasaUsd = 0;
@@ -1389,6 +1419,14 @@ class _ActividadScreenState extends State<ActividadScreen>
         unawaited(_resolverRutaAutor());
       }
     }
+    // ACT-153 P-11: cualquier desplazamiento de la lista
+    // cierra el panel de deslizamiento abierto.
+    _scrollLista.addListener(() {
+      if (_filaAbiertaId != null && _scrollLista.hasClients &&
+          _scrollLista.position.isScrollingNotifier.value) {
+        setState(() => _filaAbiertaId = null);
+      }
+    });
     _cargar();
   }
 
@@ -2005,6 +2043,10 @@ class _ActividadScreenState extends State<ActividadScreen>
             'cliente_id': cidOp,
             '_en_cola': true,
             '_estado_op': estado,
+            // ACT-153 P-11: la identidad de la op para el
+            // panel de deslizamiento (Reintentar la llama
+            // por su uuid, sin crear otra op).
+            '_op_uuid': p.uuidOp,
             '_actor_firma': firmaTexto,
             '_actor_tid': tidOp,
             '_monto_cup': cup,
@@ -2414,6 +2456,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     _busquedaDebounce?.cancel();
     _busquedaCtrl.dispose();
     _scrollChipsRapidos.dispose();
+    _scrollLista.dispose();
     super.dispose();
   }
 
@@ -5305,6 +5348,9 @@ class _ActividadScreenState extends State<ActividadScreen>
                               // de fecha ("Hoy", "Ayer"…) queda fijo arriba
                               // mientras su grupo está visible.
                               child: CustomScrollView(
+                                // ACT-153 P-11: el scroll
+                                // cierra el panel abierto.
+                                controller: _scrollLista,
                                 slivers: [
                                   // ACT-IMPL-15: en la variante
                                   // embebida, la cinta del Resumen va
@@ -5601,7 +5647,7 @@ class _ActividadScreenState extends State<ActividadScreen>
     // 1.50 (B4d-09, MATIZADA): la fila vive en una Tarjeta
     // (superficie de la casa) — antes era un InkWell suelto
     // sobre el fondo, sin superficie.
-    return Padding(
+    final tarjeta = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: Tarjeta(
         padding: EdgeInsets.zero,
@@ -5775,6 +5821,73 @@ class _ActividadScreenState extends State<ActividadScreen>
       ),
       ),
     );
+    // ACT-153 P-11: el panel de deslizamiento de la fila,
+    // con la acción que su prioridad manda (accionPanel-
+    // Actividad). Sin acción, la fila es la de siempre.
+    final waNumFila = cliId != null
+        ? normalizarTelefonoWaMe(_telefonos[cliId] ?? '')
+        : '';
+    final reciboViableFila = cliId != null &&
+        !_protegidosIds.contains(cliId) &&
+        waNumFila.isNotEmpty &&
+        !pendiente &&
+        _esCobroServidor(accion) &&
+        tieneMonto;
+    final accionPanel =
+        accionPanelActividad(a, reciboViable: reciboViableFila);
+    if (accionPanel == AccionPanelActividad.ninguna) return tarjeta;
+    final idFila =
+        '${a['op_uuid'] ?? a['_op_uuid'] ?? ''}|${a['ts'] ?? ''}|$accion';
+    final (etiquetaPanel, iconoPanel) = switch (accionPanel) {
+      AccionPanelActividad.reintentar =>
+        ('Reintentar', Icons.refresh_rounded),
+      AccionPanelActividad.verMotivo =>
+        ('Ver motivo', Icons.visibility_rounded),
+      AccionPanelActividad.whatsapp =>
+        ('WhatsApp', Icons.chat_rounded),
+      AccionPanelActividad.ninguna => ('', Icons.block_rounded),
+    };
+    return _FilaAccionActividad(
+      etiqueta: etiquetaPanel,
+      icono: iconoPanel,
+      abierta: _filaAbiertaId == idFila,
+      alAbrir: () => setState(() => _filaAbiertaId = idFila),
+      alCerrar: () => setState(() {
+        if (_filaAbiertaId == idFila) _filaAbiertaId = null;
+      }),
+      alAccion: () => _ejecutarAccionPanel(
+          accionPanel, a, titulo, badgeCup, badgeUsd, waNumFila),
+      child: tarjeta,
+    );
+  }
+
+  /// ACT-153 P-11: ejecuta la acción del panel de una
+  /// fila. Reintentar llama la reintentada persistida de
+  /// la op (no crea otra) y sincroniza; Ver motivo abre
+  /// el detalle de siempre; WhatsApp reenvía el recibo
+  /// con la misma función del detalle.
+  Future<void> _ejecutarAccionPanel(
+      AccionPanelActividad accion,
+      Map<String, dynamic> a,
+      String titulo,
+      double cup,
+      double usd,
+      String waNum) async {
+    switch (accion) {
+      case AccionPanelActividad.reintentar:
+        final uuid = '${a['_op_uuid'] ?? ''}';
+        if (uuid.isNotEmpty) {
+          await LocalDb.instance.reintentarOp(uuid);
+        }
+        await _sincronizar();
+      case AccionPanelActividad.verMotivo:
+        await _abrirDetalle(a);
+      case AccionPanelActividad.whatsapp:
+        await _compartirRecibo(
+            a, titulo, montoTxtActividad(cup, usd), waNum);
+      case AccionPanelActividad.ninguna:
+        break;
+    }
   }
 
   /// v1.3.7 (Fase B §6.2): ¿el item es una venta en estado "fiado"?
@@ -6026,6 +6139,168 @@ class _ActividadScreenState extends State<ActividadScreen>
     final t = accion.replaceAll('_sync', '').replaceAll('_', ' ').trim();
     if (t.isEmpty) return 'Actividad';
     return t[0].toUpperCase() + t.substring(1);
+  }
+}
+
+/// ACT-153 P-11: la fila con panel de acción por
+/// deslizamiento corto (diseño §8). El panel (84 dp,
+/// fondo naranja de marca, recortado por el radio 20 de
+/// la tarjeta) vive DETRÁS de la tarjeta: arrastrar a la
+/// izquierda lo revela; soltar antes de 40 dp lo devuelve,
+/// soltar a 40+ lo deja abierto (con snap a 84); tocar el
+/// panel ejecuta; tocar el centro de una fila abierta
+/// solo la cierra (la capa de cierre captura el toque y
+/// el detalle no se abre). El gesto horizontal compite en
+/// la arena con el scroll vertical: el vertical gana si
+/// el gesto es principalmente vertical, y la pantalla
+/// cierra el panel al empezar cualquier scroll.
+class _FilaAccionActividad extends StatefulWidget {
+  final Widget child;
+  final String etiqueta;
+  final IconData icono;
+  final bool abierta;
+  final VoidCallback alAbrir;
+  final VoidCallback alCerrar;
+  final VoidCallback alAccion;
+
+  const _FilaAccionActividad({
+    required this.child,
+    required this.etiqueta,
+    required this.icono,
+    required this.abierta,
+    required this.alAbrir,
+    required this.alCerrar,
+    required this.alAccion,
+  });
+
+  @override
+  State<_FilaAccionActividad> createState() => _FilaAccionActividadState();
+}
+
+class _FilaAccionActividadState extends State<_FilaAccionActividad>
+    with SingleTickerProviderStateMixin {
+  static const double _anchoPanel = 84;
+  static const double _umbralCierre = 40;
+  late final AnimationController _ctrl;
+  double _revelado = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 160));
+    _ctrl.addListener(() {
+      setState(() => _revelado = _ctrl.value * _anchoPanel);
+    });
+    if (widget.abierta) _revelado = _anchoPanel;
+  }
+
+  @override
+  void didUpdateWidget(_FilaAccionActividad old) {
+    super.didUpdateWidget(old);
+    // Otra fila se abrió, o el scroll mandó cerrar: esta
+    // vuelve a su sitio.
+    if (!widget.abierta && _revelado > 0 && !_ctrl.isAnimating) {
+      _animarA(0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _animarA(double destino) {
+    _ctrl.stop();
+    _ctrl.value = _revelado / _anchoPanel;
+    _ctrl.animateTo(destino / _anchoPanel, curve: Curves.easeOut);
+  }
+
+  void _alSoltar() {
+    if (_revelado < _umbralCierre) {
+      _animarA(0);
+      if (widget.abierta) widget.alCerrar();
+    } else {
+      _animarA(_anchoPanel);
+      if (!widget.abierta) widget.alAbrir();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final abierta = _revelado > 0;
+    return Stack(
+      children: [
+        // El panel, detrás, alineado con la caja de la
+        // tarjeta (su padding: 12 horizontal, 4 vertical).
+        Positioned(
+          top: 4,
+          bottom: 4,
+          right: 12,
+          width: _anchoPanel,
+          child: Material(
+            color: AppColores.naranja,
+            borderRadius: BorderRadius.circular(20),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: abierta
+                  ? () {
+                      _animarA(0);
+                      widget.alCerrar();
+                      widget.alAccion();
+                    }
+                  : null,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(widget.icono,
+                      size: 20, color: AppColores.sobreMarca),
+                  const SizedBox(height: 4),
+                  Text(widget.etiqueta,
+                      textAlign: TextAlign.center,
+                      style: AppTexto.etiqueta
+                          .copyWith(color: AppColores.sobreMarca)),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // La tarjeta, desplazada a la izquierda según el
+        // revelado; el gesto horizontal vive sobre ella.
+        Transform.translate(
+          offset: Offset(-_revelado, 0),
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragStart: (_) => _ctrl.stop(),
+            onHorizontalDragUpdate: (d) {
+              setState(() {
+                _revelado =
+                    (_revelado - d.delta.dx).clamp(0, _anchoPanel);
+              });
+            },
+            onHorizontalDragEnd: (_) => _alSoltar(),
+            child: widget.child,
+          ),
+        ),
+        // Fila abierta: el centro solo cierra (no abre el
+        // detalle por accidente).
+        if (abierta)
+          Positioned(
+            top: 4,
+            bottom: 4,
+            left: 0,
+            right: 12 + _anchoPanel,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                _animarA(0);
+                widget.alCerrar();
+              },
+            ),
+          ),
+      ],
+    );
   }
 }
 
