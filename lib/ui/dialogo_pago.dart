@@ -1746,7 +1746,15 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                           ? 'Monto: ${fmtMonto(s.monto)} CUP'
                           : 'Monto: falta el importe',
                       style: AppTexto.displayPequeno),
-                  Text('Nuevo vencimiento: ${fmtFecha(nuevo)}',
+                  // 20×20 T3 · S05-64: sin importe válido
+                  // no hay vencimiento que anunciar — la
+                  // fila no promete una fecha calculada
+                  // sobre un monto que falta.
+                  Text(
+                      s.monto > 0
+                          ? 'Nuevo vencimiento: ${fmtFecha(nuevo)}'
+                          : 'Nuevo vencimiento: se calcula '
+                              'cuando pongas el importe',
                       style: AppTexto.cifraFila),
                 ],
               ),
