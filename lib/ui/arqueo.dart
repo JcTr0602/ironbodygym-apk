@@ -880,6 +880,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   // al liquidar y se persiste en meta para sobrevivir a
   // la recarga de la pantalla.
   String? _resumenReciente;
+  // 20×20 T3 · S06-14: copia EN MEMORIA del resumen
+  // cuando persistirlo falló (con su moneda): sostiene
+  // las acciones de compartir durante la sesión.
+  String? _resumenMemoria;
+  String? _resumenMemoriaMoneda;
 
   /// DIN2-1-11 (1.49): la moneda DE la liquidación en
   /// cola que muestran el sello y el resumen (capturada
@@ -1128,6 +1133,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     } catch (e) {
       AppLog.error('arqueo', 'resumen_en_cola_fallo', d: '$e');
     }
+    // 20×20 T3 · S06-14: si persistir el resumen falló
+    // al liquidar, manda la copia EN MEMORIA de esta
+    // sesión — las acciones de WhatsApp/copiar nacen
+    // igual, en vez de no nacer nunca.
+    resumen ??=
+        (_resumenMemoriaMoneda == m ? _resumenMemoria : null);
     if (mounted && m == _moneda) {
       setState(() {
         _uuidEnCola = uuid;
@@ -1346,10 +1357,25 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
 
     if ((esperadoFresco2 - esperado).abs() > 0.01 ||
         !mismosIds(opIds, opIds2)) {
-      _aviso('El pendiente cambió mientras confirmabas: era '
-          '${fmtMonto(esperado)} $_moneda y ahora es '
-          '${fmtMonto(esperadoFresco2)} $_moneda. La pantalla '
-          'se actualizó; confirma de nuevo.');
+      if (!mounted) return;
+      // 20×20 T3 · S01-262: esto decide dinero (hay que
+      // confirmar de nuevo con otra cifra) — no va en un
+      // aviso que caduca con nombre, dos montos e
+      // instrucción dentro: sale en un diálogo que queda
+      // hasta que el dueño lo cierra.
+      await DialogoApp.confirmar(
+        context,
+        titulo: 'El pendiente cambió',
+        mensaje: 'El pendiente de ${widget.nombre} cambió '
+            'mientras confirmabas: era ${fmtMonto(esperado)} '
+            '$_moneda y ahora es '
+            '${fmtMonto(esperadoFresco2)} $_moneda.\n\n'
+            'La pantalla se actualizó; confirma de nuevo '
+            'con la cifra nueva.',
+        aceptar: 'Entendido',
+        cancelar: '',
+        icono: Icons.sync_problem_rounded,
+      );
       await _cargar();
       return;
     }
@@ -1383,6 +1409,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
         abrirExpediente: quiereExpediente,
         explicacionExpediente: explicacionExpediente,
       );
+      var resumenPersistido = true;
       try {
         await LocalDb.instance.setMeta(
             'resumen_liq_${widget.telegramId}_$_moneda', resumen);
@@ -1393,16 +1420,30 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
         // en cola; lo que se pierde es la comunicación).
         AppLog.error('arqueo', 'resumen_liq_persistir_fallo',
             d: '$e');
+        // 20×20 T3 · S06-14: la copia en memoria sostiene
+        // las acciones durante esta sesión (ver
+        // _refrescarEnCola) y el aviso de éxito lo dice.
+        resumenPersistido = false;
+        _resumenMemoria = resumen;
+        _resumenMemoriaMoneda = _moneda;
       }
       if (mounted) {
         // (M2-BC B2) el aviso de éxito lleva «Deshacer»
         // mientras la op siga en el teléfono.
         mostrarAvisoLiquidacionConDeshacer(
           messenger,
-          mensaje: parcial
-              ? 'Liquidación parcial registrada. Arrastre: '
-                  '${fmtMonto(esperado - entregado)} $_moneda.'
-              : 'Liquidación registrada. Se sincronizará en breve.',
+          mensaje: (parcial
+                  ? 'Liquidación parcial registrada. Arrastre: '
+                      '${fmtMonto(esperado - entregado)} $_moneda.'
+                  : 'Liquidación registrada. Se sincronizará en breve.') +
+              // 20×20 T3 · S06-14: si el resumen no se
+              // pudo guardar, el aviso lo dice — compartir
+              // funciona ahora, no tras recargar.
+              (resumenPersistido
+                  ? ''
+                  : ' El resumen no se pudo guardar en el '
+                      'teléfono: compártelo ahora si lo '
+                      'necesitas.'),
           liqId: liqId,
           alDeshacer: () async {
             if (mounted) await _cargar();
