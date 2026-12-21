@@ -737,6 +737,14 @@ bool esDescarteDefinitivoDueno(String error) {
   // decisión; al entrenador se le dice que la decide el
   // dueño. null = sin dato de rol (texto neutro de siempre).
   bool? esDueno,
+  // 1.53 (enjambre de sync, D7-1 CONFIRMADO): la op está en
+  // revisión SIN veredicto del servidor guardado
+  // (resultado_servidor vacío): no la apartó el servidor —
+  // la apartó ESTE teléfono al agotar los reintentos de
+  // bumpOp, que borra el resultado al fallar (AT-10). El
+  // motivo dice ese origen real en vez de «el servidor la
+  // dejó apartada». Sin el dato (false), el texto de siempre.
+  bool sinVeredictoServidor = false,
 }) {
   final err = error.trim();
   final primeraLinea = err.split('\n').first.trim();
@@ -890,6 +898,21 @@ bool esDescarteDefinitivoDueno(String error) {
           primeraLinea.length <= 200) {
         return (motivo: primeraLinea, accion: accion);
       }
+      // 1.53 (D7-1): sin veredicto del servidor guardado, la
+      // op en revisión murió AQUÍ (bumpOp agotó sus intentos
+      // o el fallo fue local): el servidor nunca la revisó y
+      // decir lo contrario mentía el origen. La salida es la
+      // de su teléfono: reintentarla desde esta cola.
+      if (esRevision && sinVeredictoServidor) {
+        return (
+          motivo: 'El servidor nunca la revisó: quedó apartada '
+              'en este teléfono tras agotar los reintentos.',
+          accion: esDueno == true
+              ? 'La decides tú: reintentarla o descartarla.'
+              : 'Puedes reintentarla desde esta cola; si sigue '
+                  'fallando, avisa al dueño.',
+        );
+      }
       return (
         motivo: esRevision
             ? 'El servidor la dejó apartada para revisión.'
@@ -913,6 +936,24 @@ Duration backoffReintento(int intentos) {
 }
 
 const maxIntentosTransitorio = 25;
+
+/// 1.53 (enjambre de sync, D7-2 CONFIRMADO): ¿el fallo ocurrió
+/// SIN que el servidor respondiera? Los llamadores del push
+/// pasan [httpStatus] siempre que hubo respuesta HTTP; su
+/// ausencia con un código de TRANSPORTE ('sin_conexion' o
+/// 'tiempo_agotado') significa que la petición nunca fue
+/// juzgada por el servidor: ni llegó, o su respuesta no
+/// volvió. Un fallo así NO es un intento contra la op:
+/// quemarlo la acercaba a su muerte local (~1 h 45 min de
+/// reintentos contra una red caída, el escenario normal del
+/// gym sin conexión) y revertía su reflejo optimista ante
+/// los ojos de quien cobró sin red. Con respuesta —aunque
+/// sea un 5xx o un 408— sí hubo contacto y el intento
+/// cuenta, como hasta ahora.
+bool falloSinContactoServidor(ErrorSync ec, {int? httpStatus}) {
+  if (httpStatus != null) return false;
+  return ec.codigo == 'sin_conexion' || ec.codigo == 'tiempo_agotado';
+}
 
 /// v1.2.9+46 (Gemini): función pura para la UI. Traduce cualquier error
 /// a lenguaje natural usando traducirErrorSync. Si no se reconoce,

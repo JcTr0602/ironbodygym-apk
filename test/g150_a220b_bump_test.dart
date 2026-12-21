@@ -1,5 +1,10 @@
 // 1.50 · A2-20·B — bumpOp: incremento atómico en SQL dentro
 // de transacción (sin incrementos perdidos entre ciclos).
+//
+// 1.53 (D7-2): el caso se ejerce con un error CON contacto
+// (HTTP 500): desde la cura, un fallo de transporte sin
+// respuesta no quema el contador y este test dejaría de
+// medir el incremento que le da nombre.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -35,8 +40,8 @@ void main() {
       'creada_ts': '2026-12-01T10:00:00.000',
     });
     await Future.wait([
-      ldb.bumpOp('op-bump-1', Exception('timeout de red')),
-      ldb.bumpOp('op-bump-1', Exception('timeout de red')),
+      ldb.bumpOp('op-bump-1', 'HTTP 500', httpStatus: 500),
+      ldb.bumpOp('op-bump-1', 'HTTP 500', httpStatus: 500),
     ]);
     final rows = await db.query('ops_queue',
         columns: ['intentos'], where: 'op_uuid=?', whereArgs: ['op-bump-1']);
