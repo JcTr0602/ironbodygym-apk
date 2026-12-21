@@ -3744,8 +3744,10 @@ class _ActividadScreenState extends State<ActividadScreen>
     final pendientes = filtrados.where((a) => a['_en_cola'] == true).length;
     final desglose = <String>[];
     void lineaCat(String clave, String nombre) {
-      final c = porCat[clave]!;
-      final u = porCatUsd[clave]!;
+      // 20×20 T2 · S01-189: la categoría puede no venir
+      // en el mapa (sin movimiento): vale cero.
+      final c = porCat[clave] ?? 0;
+      final u = porCatUsd[clave] ?? 0;
       if (c > 0 || u > 0) {
         desglose.add('$nombre ${montoTxtActividad(c, u)}');
       }
@@ -4752,6 +4754,12 @@ class _ActividadScreenState extends State<ActividadScreen>
       }
       usd += u;
     }
+    // 20×20 T2 · S01-189: las categorías sin movimiento
+    // en ninguna moneda no viajan en el mapa — la siembra
+    // en cero quedaba «lista para pintar» en cualquier
+    // desglose que consumiera el mapa sin guarda.
+    porCat.removeWhere((k, v) => v == 0 && (porCatUsd[k] ?? 0) == 0);
+    porCatUsd.removeWhere((k, v) => v == 0 && (porCat[k] ?? 0) == 0);
     return (items.length, porCat, porCatUsd, usd);
   }
 
