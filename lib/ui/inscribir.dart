@@ -214,6 +214,13 @@ class _InscribirScreenState extends State<InscribirScreen> {
   String? _errNombre;
   String? _errTelefono;
   String? _errCarnet;
+  // 20×20 T3 · S04-10: error PERSISTENTE del área de
+  // período/tarifa — los bloqueos de tarifa de menor,
+  // personalizado y tipo ya no viven solo en un Snack
+  // pasajero: quedan escritos junto al selector, nombrando
+  // la pieza que falta, hasta que el período cambia o un
+  // nuevo intento de guardar los reevalúa.
+  String? _errPeriodo;
 
   void _fijarError(String campo, String? error) {
     setState(() {
@@ -262,6 +269,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
   // «cargando» hasta que llega la real (antes el selector
   // enseñaba 1500 como si fuera la vigente).
   bool _precioMenorCargado = false;
+  // 20×20 T3 · S04-10: el FALLO de carga de la tarifa de
+  // menor también es un estado visible del formulario (el
+  // chip decía «cargando…» para siempre y el bloqueo solo
+  // se descubría en el Snack de guardar).
+  bool _precioMenorFallo = false;
   // 136-695: la carga de tipos personalizados falló —
   // se avisa con reintento en la sección de membresía.
   bool _errorTipos = false;
@@ -384,10 +396,15 @@ class _InscribirScreenState extends State<InscribirScreen> {
         setState(() {
           _precioMenorVal = p;
           _precioMenorCargado = true;
+          _precioMenorFallo = false;
         });
       }
     } catch (e) {
       AppLog.error('inscribir', 'precio_menor_fallo', d: '$e');
+      // 20×20 T3 · S04-10: el fallo queda PINTADO en el
+      // formulario (chip de menor y selector), no solo en
+      // la bitácora; el guardado reintenta la carga.
+      if (mounted) setState(() => _precioMenorFallo = true);
     }
   }
 
@@ -718,8 +735,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
       // el error se dice con su causa y queda en la
       // bitácora (antes la excepción de _precios() moría
       // sin capturar en _guardarAhora: ni alta ni mensaje).
+      // 20×20 T3 · S04-10: además queda PERSISTENTE en el
+      // área de período, no solo en el Snack.
       AppLog.error('inscribir', 'precio_no_disponible', d: '$e');
       if (mounted) {
+        setState(() => _errPeriodo = '$e');
         mostrarSnack(context, '$e',
             significado: SignificadoChip.error);
       }
@@ -812,6 +832,9 @@ class _InscribirScreenState extends State<InscribirScreen> {
     await _cargarPrecioMenor();
     final precios0 = await _precios();
     if (!mounted) return;
+    // 20×20 T3 · S04-10: cada intento reevalúa los
+    // bloqueos de período desde cero.
+    if (_errPeriodo != null) setState(() => _errPeriodo = null);
     // 1.49 (A6d-23 · CRÍTICA): si tras el refresco la
     // tarifa de menores SIGUE sin cargar, _precioMenorVal
     // conserva el 1500 con el que nace y la mensualidad
@@ -823,17 +846,23 @@ class _InscribirScreenState extends State<InscribirScreen> {
         _esMenor &&
         _periodo == 'mensual' &&
         !_precioMenorCargado) {
-      mostrarSnack(context,
+      // 20×20 T3 · S04-10: el bloqueo queda persistente
+      // junto al selector (y el chip de menor ya lo nombra
+      // en el carnet); fuera el Snack como única señal.
+      setState(() => _errPeriodo =
           'La tarifa de menores no se pudo cargar: no se '
           'inscribe con un precio inventado. Revisa la '
-          'conexión y vuelve a intentarlo.',
-          significado: SignificadoChip.error);
+          'conexión y vuelve a intentarlo.');
       return;
     }
     if (!_cuentaCasa &&
         _periodo == 'personalizado' &&
         (_diasPeriodo() <= 0 || _montoPeriodo(precios0) <= 0)) {
-      mostrarSnack(context, 'Indica días y monto válidos', significado: SignificadoChip.alerta);
+      // 20×20 T3 · S04-10: persistente, nombrando las dos
+      // piezas del período personalizado.
+      setState(() => _errPeriodo =
+          'Indica días y monto válidos para el período '
+          'personalizado.');
       return;
     }
     // 1.39 (G2-02): un período «tipo:» sin tipo elegido (o con
@@ -848,9 +877,10 @@ class _InscribirScreenState extends State<InscribirScreen> {
           dias: _diasPeriodo(),
           monto: _montoPeriodo(precios0),
         )) {
-      mostrarSnack(context,
-          'Elige el tipo de pago personalizado antes de guardar',
-          significado: SignificadoChip.alerta);
+      // 20×20 T3 · S04-10: persistente junto al selector.
+      setState(() => _errPeriodo =
+          'Elige el tipo de pago personalizado antes de '
+          'guardar.');
       return;
     }
 
@@ -1633,8 +1663,17 @@ class _InscribirScreenState extends State<InscribirScreen> {
                             texto: _precioMenorCargado
                                 ? 'Menor de edad · tarifa '
                                     '${fmtMonto(_precioMenorVal)} CUP/mes'
+                                // 20×20 T3 · S04-10: fallo
+                                // nombrado en el propio flujo
+                                // (antes «cargando…» eterno).
+                                : _precioMenorFallo
+                                ? 'Menor de edad · tarifa no '
+                                    'disponible: se reintentará '
+                                    'al guardar'
                                 : 'Menor de edad · tarifa cargando…',
-                            significado: SignificadoChip.info,
+                            significado: _precioMenorFallo
+                                ? SignificadoChip.alerta
+                                : SignificadoChip.info,
                             icono: Icons.child_care_rounded,
                           ),
                         ),
@@ -1881,7 +1920,13 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                         'mensual:$m',
                                         _esMenor &&
                                                 !_precioMenorCargado
-                                            ? '$m mes${m == 1 ? '' : 'es'} (cargando tarifa de menor…)'
+                                            // 20×20 T3 · S04-10:
+                                            // el selector también
+                                            // distingue fallo de
+                                            // carga en curso.
+                                            ? _precioMenorFallo
+                                                ? '$m mes${m == 1 ? '' : 'es'} (tarifa de menor no disponible)'
+                                                : '$m mes${m == 1 ? '' : 'es'} (cargando tarifa de menor…)'
                                             : _esMenor
                                             ? '$m mes${m == 1 ? '' : 'es'} (${fmtMonto(_precioMenorVal * m)} CUP) — Menor de edad'
                                             // v1.3.9 (Bug 2): mostrar tarifa según método de pago elegido.
@@ -1903,6 +1948,10 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                 ],
                                 alCambiar: (v) =>
                                     setState(() {
+                                  // 20×20 T3 · S04-10: cambiar
+                                  // el período limpia su error
+                                  // persistente.
+                                  _errPeriodo = null;
                                   if (v ==
                                           'semanal' ||
                                       v ==
@@ -1949,6 +1998,22 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                   }
                                 }),
                               ),
+                              // 20×20 T3 · S04-10: el error
+                              // persistente del período, junto
+                              // al selector que lo decide.
+                              if (_errPeriodo != null) ...[
+                                const SizedBox(
+                                    height: AppEspacio.sm),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(_errPeriodo!,
+                                      style: AppTexto.metadato
+                                          .copyWith(
+                                              color: AppColores
+                                                  .errorTexto(
+                                                      context))),
+                                ),
+                              ],
                               // 1.36 H-B2 (136-695): los
                               // campos de «Personalizado»
                               // entran con AnimatedSize.
