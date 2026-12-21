@@ -908,6 +908,38 @@ String metodoItemActividad(Map<String, dynamic> a) {
   return metodoDeActividad('${a['detalle'] ?? ''}');
 }
 
+/// ACT-153 P-10: ¿la fila cuenta para el chip rápido
+/// «Fiados»? es_fiado SIN la fila original anulada (la
+/// anulada ya no es un fiado vivo). Pura.
+bool esFiadoChipActividad(Map<String, dynamic> a) =>
+    esFiadoActividad(a) && a['_anulada'] != true;
+
+/// ACT-153 P-10: ¿la fila cuenta para el chip rápido
+/// «Transferencias»? Método parseado transferencia (el
+/// estampado de P-03 o el detalle), sin anuladas. Ojo:
+/// «Tarjeta» NO entra — el chip nombra el método exacto;
+/// el plegado de Tarjeta en Transferencia es solo del
+/// desglose de dinero (P-07). Pura.
+bool esTransferenciaChipActividad(Map<String, dynamic> a) =>
+    a['_anulada'] != true && metodoItemActividad(a) == 'Transferencia';
+
+/// ACT-153 P-10: el predicado del chip rápido activo
+/// sobre un ítem. Sin chip (null u otro valor), todo pasa.
+/// «problema» es la noción de P-09 (error / a revisar /
+/// rechazada en cola). Pura.
+bool pasaChipRapidoActividad(Map<String, dynamic> a, String? chip) {
+  switch (chip) {
+    case 'fiados':
+      return esFiadoChipActividad(a);
+    case 'transferencias':
+      return esTransferenciaChipActividad(a);
+    case 'problema':
+      return conProblemaDeSubidaActividad(a);
+    default:
+      return true;
+  }
+}
+
 /// ACT-153 P-07: el desglose por método de un conjunto de
 /// ítems — UNA sola función alimenta la cabecera de grupo
 /// y el Resumen (P-08). Buckets Efectivo / Transferencia /
@@ -1286,6 +1318,13 @@ class _ActividadScreenState extends State<ActividadScreen>
   String _filtroMonto = 'todo';
   double? _montoMin;
   double? _montoMax;
+  // ACT-153 P-10: chip rápido activo (selección única):
+  // null | 'fiados' | 'transferencias' | 'problema'. Vive
+  // sobre _filtradosBase: su conteo se calcula ANTES de
+  // aplicarlo y el botón Filtros lo suma como +1.
+  String? _chipRapido;
+  final _scrollChipsRapidos = ScrollController();
+  final _keysChipsRapidos = <String, GlobalKey>{};
   // v1.3.7 (Fase 2, B2): tasa USD→CUP del día (ajustes) para comparar
   // montos en una sola moneda. Se carga en _cargar().
   double _tasaUsd = 0;
@@ -2357,6 +2396,7 @@ class _ActividadScreenState extends State<ActividadScreen>
   void dispose() {
     _busquedaDebounce?.cancel();
     _busquedaCtrl.dispose();
+    _scrollChipsRapidos.dispose();
     super.dispose();
   }
 
@@ -2578,7 +2618,13 @@ class _ActividadScreenState extends State<ActividadScreen>
     }
   }
 
-  List<Map<String, dynamic>> get _filtrados {
+  /// La base de filtrado (ruta, tipo, actor, fecha,
+  /// búsqueda y monto): lo que los chips rápidos cuentan
+  /// ANTES de aplicarse (P-10) y lo que el vacío por chip
+  /// distingue de «sin datos» (P-12). El conjunto que la
+  /// lista pinta es esta base con el chip rápido aplicado
+  /// (ver build).
+  List<Map<String, dynamic>> get _filtradosBase {
     // (1.36 H-B4 136-991) la búsqueda normaliza con
     // sinTildes().toLowerCase() la consulta Y los campos,
     // como ya hacía el resaltado: «jose» encuentra «José».
@@ -3835,6 +3881,9 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (_filtroFecha != 'todo') n++;
     // v1.3.7 (Fase 2, B2): el filtro por monto cuenta como activo.
     if (_filtroMonto != 'todo') n++;
+    // ACT-153 P-10: el chip rápido activo suma 1 al
+    // contador del botón Filtros.
+    if (_chipRapido != null) n++;
     return n;
   }
 
@@ -3949,6 +3998,120 @@ class _ActividadScreenState extends State<ActividadScreen>
       label: Text(etiqueta, style: AppTexto.metadato),
       deleteIcon: const Icon(Icons.close_rounded, size: 16),
       onDeleted: onQuitar,
+    );
+  }
+
+  /// ACT-153 P-10: tocar un chip rápido lo activa, tocar
+  /// otro lo sustituye y tocar el activo lo retira
+  /// (selección única). Al activarse, la fila se desplaza
+  /// hasta hacerlo visible.
+  void _tocarChipRapido(String clave) {
+    setState(() => _chipRapido = _chipRapido == clave ? null : clave);
+    if (_chipRapido == clave) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _keysChipsRapidos[clave]?.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(ctx,
+              alignment: 0.5, duration: const Duration(milliseconds: 200));
+        }
+      });
+    }
+  }
+
+  /// ACT-153 P-10: un chip rápido — etiqueta 13 y contador
+  /// en metadato dentro del mismo chip; sin seleccionar,
+  /// superficie de tarjeta y texto secundario; seleccionado,
+  /// fondo/contorno de marca (naranja) y texto semibold en
+  /// color principal.
+  Widget _widgetChipRapido(String clave, String etiqueta, int n) {
+    final sel = _chipRapido == clave;
+    final key = _keysChipsRapidos.putIfAbsent(clave, () => GlobalKey());
+    return SizedBox(
+      key: key,
+      height: 32,
+      child: Material(
+        color: sel
+            ? AppColores.naranja.withValues(alpha: 0.14)
+            : AppColores.superficie(context),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadio.sm),
+          side: BorderSide(
+              color: sel ? AppColores.naranja : AppColores.borde(context)),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadio.sm),
+          onTap: () => _tocarChipRapido(clave),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(etiqueta,
+                    style: AppTexto.secundario.copyWith(
+                        color: sel
+                            ? AppColores.texto(context)
+                            : AppColores.textoSecundario(context),
+                        fontWeight:
+                            sel ? FontWeight.w600 : FontWeight.w400)),
+                const SizedBox(width: 6),
+                Text('$n',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.textoSecundario(context))),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// ACT-153 P-10: la fila de chips — rápidos primero (con
+  /// su contador sobre [base], el conjunto ANTES del chip)
+  /// y a continuación los InputChip removibles de la hoja.
+  /// Alto 36 dp; si no vive ningún rápido ni ningún
+  /// criterio de hoja, la fila NO existe (no se reserva
+  /// franja vacía).
+  Widget _filaChips(List<Map<String, dynamic>> base) {
+    final rapidos = <Widget>[];
+    void rapido(String clave, String etiqueta,
+        bool Function(Map<String, dynamic>) cuenta) {
+      final n = base.where(cuenta).length;
+      // Un rápido en cero y no seleccionado no aparece;
+      // el seleccionado se queda aunque caiga a cero.
+      if (n == 0 && _chipRapido != clave) return;
+      rapidos.add(_widgetChipRapido(clave, etiqueta, n));
+    }
+
+    rapido('fiados', 'Fiados', esFiadoChipActividad);
+    rapido('transferencias', 'Transferencias',
+        esTransferenciaChipActividad);
+    rapido('problema', 'Con problema al subir',
+        conProblemaDeSubidaActividad);
+    final secundarios = _chipsSecundariosActivos();
+    if (rapidos.isEmpty && secundarios.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return SizedBox(
+      height: 36,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: SingleChildScrollView(
+          controller: _scrollChipsRapidos,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final c in rapidos) ...[
+                c,
+                const SizedBox(width: 8),
+              ],
+              for (final c in secundarios) ...[
+                c,
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -4672,7 +4835,8 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// la cinta del total va dentro del scroll. Sin feed
   /// (entrenador): solo la barra de pendientes — sin
   /// buscador global, ni periodo, ni resumen, ni filtros.
-  Widget _cabecera(List<Map<String, dynamic>> filtrados) {
+  Widget _cabecera(List<Map<String, dynamic>> filtrados,
+      {required List<Map<String, dynamic>> base}) {
     if (_sinFeed) {
       // ACT-IMPL-5 (§4): sin buscador global, sin filtros,
       // sin periodo ni resumen: solo la barra de pendientes.
@@ -4698,7 +4862,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       // F2F-04 (103-03): la embebida enseña los MISMOS chips
       // de filtros activos que la completa (antes se perdían
       // y el total de su cinta no se podía explicar).
-      final chipsEmb = _chipsSecundariosActivos();
+      // ACT-153 P-10: la fila unificada (rápidos + hoja).
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -4727,26 +4891,10 @@ class _ActividadScreenState extends State<ActividadScreen>
               child: _avisoAlcanceBusqueda(),
             ),
           ),
-          if (chipsEmb.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, 2, AppEspacio.lg, 0),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final chip in chipsEmb) ...[
-                      chip,
-                      const SizedBox(width: 8),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+          _filaChips(base),
         ],
       );
     }
-    final chips = _chipsSecundariosActivos();
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -4784,22 +4932,8 @@ class _ActividadScreenState extends State<ActividadScreen>
             ],
           ),
         ),
-        if (chips.isNotEmpty)
-          Padding(
-            padding:
-                const EdgeInsets.fromLTRB(AppEspacio.lg, 2, AppEspacio.lg, 0),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final chip in chips) ...[
-                    chip,
-                    const SizedBox(width: 8),
-                  ],
-                ],
-              ),
-            ),
-          ),
+        // ACT-153 P-10: la fila unificada (rápidos + hoja).
+        _filaChips(base),
       ],
     );
   }
@@ -4807,7 +4941,15 @@ class _ActividadScreenState extends State<ActividadScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final filtrados = _filtrados;
+    // ACT-153 P-10: la base se calcula UNA vez por build:
+    // alimenta la lista (con el chip rápido aplicado) y
+    // los contadores de la fila de chips (sin él).
+    final base = _filtradosBase;
+    final filtrados = _chipRapido == null
+        ? base
+        : base
+            .where((a) => pasaChipRapidoActividad(a, _chipRapido))
+            .toList();
     // v1.2.1: agrupar por día o por entrenador.
     final grupos = _agruparPor == 'dia'
         ? _agruparPorDia(filtrados)
@@ -4851,7 +4993,7 @@ class _ActividadScreenState extends State<ActividadScreen>
           // La serie, el desglose y la nota de corte viven en
           // la hoja Resumen; el pie de lista marca el fin del
           // historial rápido.
-          _cabecera(filtrados),
+          _cabecera(filtrados, base: base),
           // 1.45 (Avisos P-5): el filtro de ruta se VE y se
           // puede quitar — llegar desde la notificación no
           // esconde el resto de la actividad para siempre.
