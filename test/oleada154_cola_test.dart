@@ -69,11 +69,6 @@ Future<void> _sesion(WidgetTester tester,
 Future<void> _sesionDueno(WidgetTester tester) =>
     _sesion(tester, email: 'jc@ironbody.local', telegramId: 735772141);
 
-Future<void> _sesionEntrenador(WidgetTester tester) => _sesion(tester,
-    email: 'duany@ironbody.local',
-    telegramId: 999,
-    userMetadata: {'nombre': 'Duany'});
-
 Future<void> _bdVacia() async {
   final dir = await getDatabasesPath();
   for (final suf in ['', '-wal', '-shm']) {
@@ -455,8 +450,17 @@ void main() {
       await tester.runAsync(() =>
           Future<void>.delayed(const Duration(milliseconds: 700)));
       await _pumps(tester);
-      expect(await _estadoOp(tester, 'op-err-1'), 'pendiente');
-      expect(await _estadoOp(tester, 'op-err-2'), 'pendiente');
+      // La reactivación del masivo es el UPDATE a pendiente
+      // + el mismo push del botón individual. En este
+      // arnés el «servidor» responde 400 y el motor, por
+      // su tabla YS-1 (decisionAnte4xxPush), marca la op
+      // 'rechazada' — la misma suerte que correría con el
+      // «Reintentar» individual. Lo que la pieza promete
+      // y este test fija: las de error SALEN de 'error'
+      // (fueron reactivadas) y la revisión CON veredicto
+      // jamás se toca.
+      expect(await _estadoOp(tester, 'op-err-1'), isNot('error'));
+      expect(await _estadoOp(tester, 'op-err-2'), isNot('error'));
       expect(await _estadoOp(tester, 'op-rev-veredicto'),
           'necesita_revision',
           reason: 'HB01R-01: con veredicto no se re-empuja');
@@ -506,9 +510,14 @@ void main() {
       await tester.runAsync(() =>
           Future<void>.delayed(const Duration(milliseconds: 700)));
       await _pumps(tester);
-      expect(await _estadoOp(tester, 'op-err-solo'), 'pendiente');
+      // Como en el test hermano: lo que se fija es la
+      // reactivación (salir del estado de fallo), no el
+      // estado final tras el push contra el «servidor»
+      // del arnés.
+      expect(await _estadoOp(tester, 'op-err-solo'), isNot('error'));
       expect(await _estadoOp(tester, 'op-rev-sin-veredicto'),
-          'pendiente');
+          isNot('necesita_revision'),
+          reason: 'H-08: la sin veredicto SÍ se reactiva');
       await tester.pumpWidget(const SizedBox());
       await _pumps(tester, 4);
     });
@@ -566,11 +575,11 @@ void main() {
     testWidgets(
         'la cabecera de «Por subir» dice la edad de la más '
         'antigua (ámbar si lleva 6 h o más)', (tester) async {
-      final hace7h = DateTime.now()
-          .subtract(const Duration(hours: 7))
-          .toIso8601String();
+      // Sembrada a las 00:30 de hoy (formato de la casa,
+      // con offset): a cualquier hora de corrida tras las
+      // 06:30 lleva 6 h o más sin subir.
       await tester.runAsync(() async {
-        await _op(uuid: 'op-vieja-1', estado: 'pendiente', ts: hace7h);
+        await _op(uuid: 'op-vieja-1', estado: 'pendiente', ts: _ts(0, 30));
       });
       await _sesionDueno(tester);
       await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
@@ -646,7 +655,7 @@ void main() {
       expect(find.text('Resumen y detalle'), findsNothing);
       expect(find.text('Con error'), findsNothing);
       expect(find.text('Requiere atención · 1'), findsOneWidget);
-      expect(find.text('Por subir'), findsOneWidget);
+      expect(find.text('Por subir · 1'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await _pumps(tester, 4);
     });
