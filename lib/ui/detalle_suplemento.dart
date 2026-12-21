@@ -52,7 +52,27 @@ import '../errores_sync.dart';
 ///
 /// Devuelve true si se registró la venta. Usa el camino único
 /// `registrarVentaSuplemento` (transacción atómica: stock JSON + op).
+/// 20×20 T5 · m020-02: apertura ÚNICA de la venta rápida
+/// compartida — un doble toque (tarjeta, detalle, ficha)
+/// apilaba dos diálogos y dos ventas; la guarda vive en
+/// la función compartida, se toma síncrona y se suelta
+/// al cerrar el flujo.
+bool _ventaRapidaEnCurso = false;
+
 Future<bool> ventaRapidaSuplemento(
+    BuildContext context, Map<String, dynamic> s,
+    [double? tasaUsd, int? clienteId, String? clienteNombre]) async {
+  if (_ventaRapidaEnCurso) return false;
+  _ventaRapidaEnCurso = true;
+  try {
+    return await _ventaRapidaSuplementoReal(
+        context, s, tasaUsd, clienteId, clienteNombre);
+  } finally {
+    _ventaRapidaEnCurso = false;
+  }
+}
+
+Future<bool> _ventaRapidaSuplementoReal(
     BuildContext context, Map<String, dynamic> s,
     [double? tasaUsd, int? clienteId, String? clienteNombre]) async {
   // Yunque B (YB-SER-01): el servidor exige

@@ -281,7 +281,34 @@ class _HojaRevertirVentaState extends State<HojaRevertirVenta> {
 /// quedó registrado. Es EL MISMO flujo para la venta de hoy y
 /// para la de cualquier día del historial: la op de reversión
 /// existente no distingue días.
+/// 20×20 T5 · m085-02: reversiones en curso, por id de
+/// venta — un segundo toque sobre la MISMA venta no abre
+/// otra hoja ni encola un segundo reverso mientras la
+/// primera sigue abierta.
+final Set<int> _reversionesEnCurso = <int>{};
+
 Future<bool> revertirVentaServicioUI(
+  BuildContext context,
+  Map<String, dynamic> v, {
+  required bool esDueno,
+  required void Function(String mensaje, {bool error}) aviso,
+}) async {
+  final idVentaGuard = (v['id'] as num?)?.toInt();
+  if (idVentaGuard != null &&
+      !_reversionesEnCurso.add(idVentaGuard)) {
+    return false;
+  }
+  try {
+    return await _revertirVentaServicioUIReal(context, v,
+        esDueno: esDueno, aviso: aviso);
+  } finally {
+    if (idVentaGuard != null) {
+      _reversionesEnCurso.remove(idVentaGuard);
+    }
+  }
+}
+
+Future<bool> _revertirVentaServicioUIReal(
   BuildContext context,
   Map<String, dynamic> v, {
   required bool esDueno,

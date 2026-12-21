@@ -990,8 +990,15 @@ class _VentaSuplementoScreenState
             cancelar: '');
       }
     } finally {
-      // v1.3.1 (Argón regresión 1): restaura _guardando siempre.
-      if (mounted) setState(() => _guardando = false);
+      // v1.3.1 (Argón regresión 1): restaura _guardando
+      // siempre... salvo con la venta YA registrada:
+      // 20×20 T5 · m036-01 — la guarda se sostiene hasta
+      // DESPUÉS del comprobante (antes el finally la
+      // liberaba antes de enseñarlo y la pantalla quedaba
+      // tocable con la venta hecha y el cierre pendiente).
+      if (!registrada && mounted) {
+        setState(() => _guardando = false);
+      }
     }
     if (!registrada || !mounted) return;
     // v1.3.1 (Argón): pop solo si el registro tuvo éxito.
@@ -1010,6 +1017,9 @@ class _VentaSuplementoScreenState
     } catch (e) {
       AppLog.error('venta_suplemento', 'comprobante_fallo', d: '$e');
     }
+    // m036-01: con el comprobante ya resuelto (enseñado o
+    // fallido y registrado), la guarda se libera y se cierra.
+    if (mounted) setState(() => _guardando = false);
     if (mounted) Navigator.pop(context, true);
   }
 

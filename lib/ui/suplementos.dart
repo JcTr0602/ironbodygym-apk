@@ -1271,7 +1271,11 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
           // entrenador ve el resumen sin affordance.
           // 1.36 H-B3 (136-769): sin cargar, el resumen no
           // afirma estado («Promo · cargando…»).
-          onTap: _esDueno
+          // 20×20 T5 · m007a-01: desplegar también espera a
+          // la carga — antes de _promoCargada nada de la
+          // tarjeta es accionable (el interruptor ya lo
+          // exigía, P-GES-53; el toque no).
+          onTap: _esDueno && _promoCargada
               ? () => setState(() => _promoDesplegada = true)
               : null,
           padding: const EdgeInsets.symmetric(

@@ -278,11 +278,11 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
 
   Future<void> _reponerAgua() async {
     if (_operando) return;
-    _operando = true;
+    setState(() => _operando = true);
     try {
       await _reponerAguaInterno();
     } finally {
-      _operando = false;
+      if (mounted) setState(() => _operando = false);
     }
   }
 
@@ -315,11 +315,11 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
   /// o consumidos sin pasar por una venta.
   Future<void> _salidaAgua() async {
     if (_operando) return;
-    _operando = true;
+    setState(() => _operando = true);
     try {
       await _salidaAguaInterno();
     } finally {
-      _operando = false;
+      if (mounted) setState(() => _operando = false);
     }
   }
 
@@ -351,11 +351,11 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
 
   Future<void> _abrirBote() async {
     if (_operando) return;
-    _operando = true;
+    setState(() => _operando = true);
     try {
       await _abrirBoteInterno();
     } finally {
-      _operando = false;
+      if (mounted) setState(() => _operando = false);
     }
   }
 
@@ -402,11 +402,11 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
   /// lo usa para ocultar al momento la petición atendida.
   Future<bool> _reponerPomo(Map<String, dynamic> pomo) async {
     if (_operando) return false;
-    _operando = true;
+    setState(() => _operando = true);
     try {
       return await _reponerPomoInterno(pomo);
     } finally {
-      _operando = false;
+      if (mounted) setState(() => _operando = false);
     }
   }
 
@@ -463,11 +463,11 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
   /// cortesía, consumo del staff, ajuste). Solo dueño.
   Future<void> _salidaPomo(Map<String, dynamic> pomo) async {
     if (_operando) return;
-    _operando = true;
+    setState(() => _operando = true);
     try {
       await _salidaPomoInterno(pomo);
     } finally {
-      _operando = false;
+      if (mounted) setState(() => _operando = false);
     }
   }
 
@@ -677,14 +677,18 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
                 children: [
                   Expanded(
                     child: FilledButton(
-                      onPressed: _reponerAgua,
+                      // 20×20 T5 · m080ba-04: mientras una
+                      // operación corre, el botón se apaga
+                      // (la guarda _operando ya cortaba el
+                      // segundo toque; ahora también se ve).
+                      onPressed: _operando ? null : _reponerAgua,
                       child: const Text('Reponer'),
                     ),
                   ),
                   const SizedBox(width: AppEspacio.sm),
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: _salidaAgua,
+                      onPressed: _operando ? null : _salidaAgua,
                       child: const Text('Salida sin venta'),
                     ),
                   ),
