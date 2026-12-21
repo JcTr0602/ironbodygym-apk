@@ -1545,15 +1545,18 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                       orElse: () => tiposDisp.first);
                   meses = directo.meses;
                   _periodoDirecto = true;
-                  diasCtrl.clear();
-                  montoCtrl.clear();
+                  // 20×20 T3 · S05-61: diasCtrl/montoCtrl
+                  // NO se limpian — son el borrador del
+                  // personalizado y solo se leen cuando el
+                  // tipo elegido es «personalizado»: cambiar
+                  // de Período y volver conserva lo tecleado.
                   return;
                 }
                 _periodoDirecto = false;
-                // v1.3.1: resetear meses/días al cambiar de tipo.
+                // v1.3.1: resetear meses al cambiar de tipo
+                // (los días/monto del personalizado se
+                // conservan como borrador: S05-61).
                 meses = 1;
-                diasCtrl.clear();
-                montoCtrl.clear();
                 if (v == 'personalizado') {
                   tipoSel = const TipoPago(
                       id: 'personalizado',
