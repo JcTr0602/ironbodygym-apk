@@ -1017,18 +1017,6 @@ class _HistorialVentasScreenState
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis),
                 ),
-                // v1.2.1: anular es acción del dueño. Con la
-                // anulación ya en cola el botón sobra.
-                if (AuthService().isOwner &&
-                    !anuladaAplicada &&
-                    v['pendiente_sync'] != 1 &&
-                    !_anuladasPendientes.contains(idVenta))
-                  IconButton(
-                    icon: const Icon(Icons.undo_rounded,
-                        color: AppColores.error, size: 20),
-                    tooltip: 'Anular venta',
-                    onPressed: () => _anular(v),
-                  ),
                 // 13/25: recibo por WhatsApp (dueño; nunca en
                 // ventas protegidas, cuyo total/fecha la lista
                 // oculta a propósito).
@@ -1038,6 +1026,26 @@ class _HistorialVentasScreenState
                         color: AppColores.textoSecundario(context), size: 20),
                     tooltip: 'Recibo por WhatsApp',
                     onPressed: () => _recibo(v),
+                  ),
+                // v1.2.1: anular es acción del dueño. Con la
+                // anulación ya en cola el botón sobra.
+                // 20×20 T3 · m129-01: la destructiva va AL
+                // FINAL y con fondo teñido de error — antes
+                // era un icono más, adyacente e indistinto
+                // del recibo (riesgo de toque equivocado).
+                if (AuthService().isOwner &&
+                    !anuladaAplicada &&
+                    v['pendiente_sync'] != 1 &&
+                    !_anuladasPendientes.contains(idVenta))
+                  IconButton(
+                    icon: const Icon(Icons.undo_rounded,
+                        color: AppColores.error, size: 20),
+                    tooltip: 'Anular venta',
+                    style: IconButton.styleFrom(
+                      backgroundColor:
+                          AppColores.error.withValues(alpha: 0.12),
+                    ),
+                    onPressed: () => _anular(v),
                   ),
               ],
             ),
