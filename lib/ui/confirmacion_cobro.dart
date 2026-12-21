@@ -315,6 +315,7 @@ String claveZonaDeshacer({
   required bool sinComprobar,
   required bool comprobando,
   required bool yaSubio,
+  bool fueraDeCola = false,
 }) {
   if (montoDifiere) return 'montodifiere';
   if (deshecho) return 'deshecho';
@@ -323,6 +324,9 @@ String claveZonaDeshacer({
   if (sinComprobar) return 'sincomprobar';
   if (comprobando) return 'comprobando';
   if (yaSubio) return 'subio';
+  // 20×20 T3 · S05-72: fuera de cola tiene su clave —
+  // no comparte la de «subió».
+  if (fueraDeCola) return 'fueradecola';
   return 'nada';
 }
 
@@ -346,16 +350,29 @@ bool montoConfirmacionDifiereDeOp(double? montoValor, double? montoOp) {
 /// guardado en este teléfono. Según las banderas vivas:
 /// ya subió → se dice; no se pudo comprobar → se dice;
 /// en cola retenida → «se subirá solo».
+/// 20×20 T3 · S05-72 + S05-73: dos estados más, honestos:
+/// fueraDeCola (salió de la cola local SIN acuse del
+/// servidor comprobado — no es «ya subido», DIN2-5-10) y
+/// montoDifiere (con el importe discrepante no se
+/// promete subida automática).
 String textoGuardadoLocalConfirmacion({
   required bool yaSubio,
   required bool sinComprobar,
+  bool fueraDeCola = false,
+  bool montoDifiere = false,
 }) =>
-    yaSubio
-        ? 'Guardado en este teléfono y ya subido.'
-        : sinComprobar
-            ? 'Guardado en este teléfono; su subida no se '
-                'pudo comprobar.'
-            : 'Guardado en este teléfono · se subirá solo.';
+    montoDifiere
+        ? 'Guardado en este teléfono; su subida no se '
+            'afirma hasta revisar el importe.'
+        : yaSubio
+            ? 'Guardado en este teléfono y ya subido.'
+            : fueraDeCola
+                ? 'Guardado en este teléfono; ya no está '
+                    'en la cola de este teléfono.'
+                : sinComprobar
+                    ? 'Guardado en este teléfono; su subida no se '
+                        'pudo comprobar.'
+                    : 'Guardado en este teléfono · se subirá solo.';
 
 /// La palabra de cada estado (la que la pantalla enseña).
 String palabraEstadoDeshacer(EstadoDeshacerConfirmacion e) => switch (e) {
@@ -395,6 +412,11 @@ class _ConfirmacionOperacionScreenState
   set _segundos(int v) => _segundosVN.value = v;
   bool _puedeDeshacer = false;
   bool _yaSubio = false;
+  // 20×20 T3 · S05-72: la op ya no está en la cola local
+  // al comprobar — hecho distinto de «ya subió» (sin
+  // acuse del servidor, DIN2-5-10): tiene su bandera y
+  // su palabra, no hereda la afirmación de subida.
+  bool _fueraDeCola = false;
   // 1.37 (137-13, ADJ-09 K1-D1): la comprobación del estado
   // de la op FALLÓ — no se afirma subida ni se ofrece
   // deshacer: la pantalla lo dice tal cual.
@@ -421,6 +443,7 @@ class _ConfirmacionOperacionScreenState
       !_deshecho &&
       !_puedeDeshacer &&
       !_yaSubio &&
+      !_fueraDeCola &&
       !_sinComprobar &&
       !_vencida &&
       !_montoDifiere;
@@ -490,7 +513,10 @@ class _ConfirmacionOperacionScreenState
     } else if (maquina == EstadoDeshacerConfirmacion.vencida) {
       setState(() => _vencida = true);
     } else {
-      setState(() => _yaSubio = true);
+      // 20×20 T3 · S05-72: fueraDeCola NO es «ya subió»
+      // — la máquina lo distingue (DIN2-5-10) y la
+      // pantalla también: su bandera, no la de subida.
+      setState(() => _fueraDeCola = true);
     }
   }
 
@@ -1026,7 +1052,9 @@ class _ConfirmacionOperacionScreenState
                 child: Text(
                   textoGuardadoLocalConfirmacion(
                       yaSubio: _yaSubio,
-                      sinComprobar: _sinComprobar),
+                      sinComprobar: _sinComprobar,
+                      fueraDeCola: _fueraDeCola,
+                      montoDifiere: _montoDifiere),
                   textAlign: TextAlign.center,
                   style: AppTexto.metadato.copyWith(
                       color: AppColores.exito),
@@ -1071,6 +1099,7 @@ class _ConfirmacionOperacionScreenState
                         sinComprobar: _sinComprobar,
                         comprobando: _comprobando,
                         yaSubio: _yaSubio,
+                        fueraDeCola: _fueraDeCola,
                       )),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -1256,6 +1285,22 @@ class _ConfirmacionOperacionScreenState
                                 // corrección — sin repetirla.
                                 'Cualquier corrección posterior es '
                                 'solo del dueño.',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ] else if (_fueraDeCola) ...[
+                            // 20×20 T3 · S05-72: la palabra de
+                            // la máquina para fuera de cola —
+                            // lo que se sabe, sin afirmar
+                            // acuse del servidor.
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                palabraEstadoDeshacer(
+                                    EstadoDeshacerConfirmacion.fueraDeCola),
                                 textAlign: TextAlign.center,
                                 style: AppTexto.metadato,
                               ),
