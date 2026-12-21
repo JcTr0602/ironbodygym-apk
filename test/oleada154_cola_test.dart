@@ -101,6 +101,7 @@ Future<void> _op({
   int? telegramId,
   String? error,
   String? resultadoServidor,
+  String? proximoReintento,
   Map<String, dynamic> payload = const {'cliente_id': 7},
 }) async {
   final db = await LocalDb.instance.db;
@@ -113,6 +114,7 @@ Future<void> _op({
     if (telegramId != null) 'telegram_id': telegramId,
     if (error != null) 'error': error,
     if (resultadoServidor != null) 'resultado_servidor': resultadoServidor,
+    if (proximoReintento != null) 'proximo_reintento': proximoReintento,
   });
 }
 
@@ -349,7 +351,7 @@ void main() {
     }
 
     Future<String?> _estadoOp(WidgetTester tester, String uuid) async {
-      return tester.runAsync(() async {
+      return tester.runAsync<String?>(() async {
         final db = await LocalDb.instance.db;
         final r = await db.query('ops_queue',
             columns: ['estado'],
@@ -364,10 +366,11 @@ void main() {
         '«Requiere atención · N» sin sumar los de diseño',
         (tester) async {
       await tester.runAsync(() async {
-        await _op(uuid: 'op-pend-1');
+        await _op(uuid: 'op-pend-1', estado: 'pendiente', ts: _ts(7, 0));
         await _op(
             uuid: 'op-error-1',
             estado: 'error',
+            ts: _ts(7, 1),
             error: 'Sin conexión');
         await _op(
           uuid: 'op-diseno-1',
@@ -574,6 +577,76 @@ void main() {
       await _pumps(tester);
       expect(find.textContaining('Lleva'), findsOneWidget);
       expect(find.textContaining('sin subir'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pumps(tester, 4);
+    });
+  });
+
+  group('P-01 · héroe compacto y retenidas inline', () {
+    testWidgets(
+        'el héroe ya no trae el párrafo guía de «puedes '
+        'seguir trabajando»', (tester) async {
+      await tester.runAsync(() async {
+        await _op(uuid: 'op-pend-guia', estado: 'pendiente', ts: _ts(7, 0));
+      });
+      await _sesionDueno(tester);
+      await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+      await _pumps(tester);
+      expect(find.textContaining('Puedes seguir trabajando'),
+          findsNothing);
+      // Sin dato de conexión (null = no se sabe), el botón
+      // es el primario de siempre.
+      expect(find.text('Sincronizar ahora'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pumps(tester, 4);
+    });
+
+    testWidgets(
+        'las retenidas viven como franja dentro de «Por '
+        'subir», no como botón suelto', (tester) async {
+      final futuro = DateTime.now()
+          .add(const Duration(minutes: 5))
+          .toIso8601String();
+      await tester.runAsync(() async {
+        await _op(
+            uuid: 'op-retenida-1',
+            estado: 'pendiente',
+            ts: _ts(7, 0),
+            proximoReintento: futuro);
+      });
+      await _sesionDueno(tester);
+      await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+      await _pumps(tester);
+      expect(find.text('Subir ya'), findsOneWidget);
+      expect(find.textContaining('recién creada'), findsOneWidget);
+      expect(find.textContaining('Subir ahora ('), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await _pumps(tester, 4);
+    });
+  });
+
+  group('P-02 · fuera panel y pliegue', () {
+    testWidgets(
+        'con error y pendiente no hay panel de desenlaces '
+        'ni «Resumen y detalle»', (tester) async {
+      tester.view.physicalSize = const Size(420, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() async {
+        await _op(
+            uuid: 'op-err-p02',
+            estado: 'error',
+            ts: _ts(7, 0),
+            error: 'fallo de red');
+        await _op(uuid: 'op-pend-p02', estado: 'pendiente', ts: _ts(7, 5));
+      });
+      await _sesionDueno(tester);
+      await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+      await _pumps(tester);
+      expect(find.text('Resumen y detalle'), findsNothing);
+      expect(find.text('Con error'), findsNothing);
+      expect(find.text('Requiere atención · 1'), findsOneWidget);
+      expect(find.text('Por subir'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await _pumps(tester, 4);
     });
