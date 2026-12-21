@@ -1699,7 +1699,12 @@ class FilaTimelineFicha extends StatelessWidget {
                               case 'recibo':
                                 // S03-109: la misma vía que
                                 // tenía el botón permanente.
-                                onReenviarRecibo(pagoFila);
+                                // (El «!» es seguro: el ítem
+                                // solo existe con puedeRecibo,
+                                // que exige pagoFila != null —
+                                // la promoción no cruza al
+                                // onSelected del menú.)
+                                onReenviarRecibo(pagoFila!);
                               case 'comprobante':
                                 onVerComprobante(uuidComprobante);
                               case 'corregir':
