@@ -1184,6 +1184,13 @@ class _HorarioGymState extends State<HorarioGym> {
                         size: 18),
                     label: const Text('Quitar turno 2'),
                     onPressed: () {
+                      // 20×20 T3 · m038-03: quitar el turno
+                      // 2 sale con Deshacer en el aviso —
+                      // antes ambas horas se anulaban al
+                      // instante sin vuelta atrás en la
+                      // propia edición.
+                      final apertura2Previa = dia.apertura2;
+                      final cierre2Previo = dia.cierre2;
                       setState(() {
                         dia.apertura2 = null;
                         dia.cierre2 = null;
@@ -1196,9 +1203,19 @@ class _HorarioGymState extends State<HorarioGym> {
                       });
                       // F2B-15: nada de «eliminado» antes de
                       // guardar — es un cambio pendiente.
-                      mostrarSnack(context,
-                          'Turno 2 quitado de ${dia.nombre}: '
-                          'pulsa «Guardar horario» para aplicarlo.');
+                      mostrarSnackControladoEnMessenger(
+                        ScaffoldMessenger.of(context),
+                        'Turno 2 quitado de ${dia.nombre}: '
+                        'pulsa «Guardar horario» para aplicarlo.',
+                        accion: 'Deshacer',
+                        alAccion: () {
+                          if (!mounted) return;
+                          setState(() {
+                            dia.apertura2 = apertura2Previa;
+                            dia.cierre2 = cierre2Previo;
+                          });
+                        },
+                      );
                     },
                   ),
                 ),
