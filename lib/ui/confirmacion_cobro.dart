@@ -1249,11 +1249,13 @@ class _ConfirmacionOperacionScreenState
                             const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 48),
                               child: Text(
-                                // DIN2-5-10: misma honestidad
-                                // que la palabra de la máquina.
-                                'El cobro ya no está en la cola de '
-                                'este teléfono: cualquier corrección '
-                                'posterior es solo del dueño.',
+                                // 20×20 T2 · S05-75: la subida ya la
+                                // afirma la línea fija de guardado
+                                // (B3-18, sobre esta zona); aquí solo
+                                // va el hecho nuevo — de quién es la
+                                // corrección — sin repetirla.
+                                'Cualquier corrección posterior es '
+                                'solo del dueño.',
                                 textAlign: TextAlign.center,
                                 style: AppTexto.metadato,
                               ),
