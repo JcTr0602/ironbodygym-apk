@@ -807,6 +807,37 @@ bool conProblemaDeSubidaActividad(Map<String, dynamic> a) {
   return e == 'error' || e == 'necesita_revision' || e == 'rechazada';
 }
 
+/// AUD-ACT-152 A-09 (1.53): el parser de RESPALDO de los
+/// montos del feed (filas de puente viejo sin monto_cup /
+/// monto_usd estructurados). Suma los importes con moneda
+/// del detalle — la suma compuesta (inscripción + venta) es
+/// por diseño — pero ANTES retira las anotaciones entre
+/// paréntesis: un importe citado dentro de una anotación
+/// («(antes 500 CUP)», «(tasa 320 CUP)») no es un cobro y la
+/// versión anterior lo sumaba igual. En los formatos de la
+/// casa el dinero real va FUERA del paréntesis («2000 CUP
+/// (mensual, efectivo)») y las anotaciones de siempre
+/// (precio unitario «c/u», tasa) ni siquiera traen moneda:
+/// es un endurecimiento del camino que envejece fuera de la
+/// ventana de 500, no un cambio de semántica. Pura.
+final _reImporteRespaldo = RegExp(r'(\d+(?:\.\d+)?)\s*(CUP|USD)');
+
+(double, double) montosRespaldoActividad(String detalle) {
+  final limpio = detalle.replaceAll(_reParentesis, ' ');
+  var cup = 0.0;
+  var usd = 0.0;
+  for (final m in _reImporteRespaldo.allMatches(limpio)) {
+    // P-GES-81: parser único — «1.500 CUP» son 1500, no 1.5.
+    final v = parsearImporteActividad(m.group(1)) ?? 0;
+    if (m.group(2) == 'USD') {
+      usd += v;
+    } else {
+      cup += v;
+    }
+  }
+  return (cup, usd);
+}
+
 /// ACT-IMPL-2: montos (cup, usd) de un ítem del feed
 /// prefiriendo el dinero estructurado (monto_cup/monto_usd
 /// que el servidor estampa) y cayendo al parseo del detalle
@@ -2364,12 +2395,6 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// entregas ni ajustes de precios). Delega en [esCobroServidor].
   bool _esCobroServidor(String accion) => esCobroServidor(accion);
 
-  /// AUD-ACT-152 R-02: el patrón de importes del detalle se
-  /// compila UNA vez (antes: un RegExp nuevo por llamada de
-  /// _montoServidor, y corre por respaldo de cada fila).
-  static final _reImporteServidor =
-      RegExp(r'(\d+(?:\.\d+)?)\s*(CUP|USD)');
-
   /// 1.23 (Delta Argón 3ª-O2): montos (cup, usd) de un ítem
   /// desde el PRECÓMPUTO de _cargar; el parseo del detalle
   /// queda solo como respaldo para ítems sin precargar.
@@ -2462,20 +2487,11 @@ class _ActividadScreenState extends State<ActividadScreen>
   /// Suma TODOS los montos encontrados: una inscripcion_venta_suplemento
   /// trae el de la inscripción en CUP y el de la venta (CUP o USD).
   /// v1.3.3 (Argón): allMatches en vez de firstMatch.
-  (double, double) _montoServidor(String detalle) {
-    var cup = 0.0;
-    var usd = 0.0;
-    for (final m in _reImporteServidor.allMatches(detalle)) {
-      // P-GES-81: parser único — «1.500 CUP» son 1500, no 1.5.
-      final v = parsearImporteActividad(m.group(1)) ?? 0;
-      if (m.group(2) == 'USD') {
-        usd += v;
-      } else {
-        cup += v;
-      }
-    }
-    return (cup, usd);
-  }
+  /// AUD-ACT-152 A-09 (1.53): delega en la pura
+  /// [montosRespaldoActividad], que retira las anotaciones
+  /// entre paréntesis antes de sumar.
+  (double, double) _montoServidor(String detalle) =>
+      montosRespaldoActividad(detalle);
 
   /// Mejora Actividad 2: filas estructuradas de una venta de
   /// suplemento en la ficha: producto, cantidad, comprador, stock
