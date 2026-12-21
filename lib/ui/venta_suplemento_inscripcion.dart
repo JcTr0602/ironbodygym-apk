@@ -65,6 +65,22 @@ Map<String, dynamic> payloadInscripcionVentaSuplemento({
     throw ArgumentError(
         'Venta en USD sin tasa válida (usdTasa requerido)');
   }
+  // 20×20 T3 · S04-121: la misma frontera para cantidad y
+  // precios — un negativo o un no finito (NaN/∞) no puede
+  // entrar en una operación de dinero ni como red: cantidad
+  // entera > 0 y precios finitos >= 0 (el precio 0 es la
+  // venta gratuita legítima; el oficial también puede ser
+  // 0 si el suplemento no trae precio de lista).
+  if (cantidad <= 0) {
+    throw ArgumentError('Cantidad de la venta inválida: $cantidad');
+  }
+  if (!precio.isFinite || precio < 0) {
+    throw ArgumentError('Precio de la venta inválido: $precio');
+  }
+  if (!precioOficial.isFinite || precioOficial < 0) {
+    throw ArgumentError(
+        'Precio oficial de la venta inválido: $precioOficial');
+  }
   // Yunque B (YB-CLI-09/10): FRONTERA del payload — lo que
   // viaja a clientes.telefono/carnet va limpio pase lo que
   // pase en la pantalla: el teléfono sanitizado a sus 8
@@ -180,6 +196,13 @@ class _VentaSuplementoInscripcionScreenState
   @override
   void initState() {
     super.initState();
+    // 20×20 T3 · S04-129: la venta (tasa, cantidad, precios
+    // y stock) se valida AL ABRIR, antes de teclear al
+    // cliente: esos datos vienen de la pantalla anterior y
+    // descubrir su invalidez tras llenar el formulario
+    // obligaba a volver atrás perdiendo lo tecleado.
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _validarVentaAlAbrir());
     // 1.50 A8d-18: si la lectura de ajustes falla, el error
     // se registra y se AVISA — antes la mensualidad quedaba
     // null en silencio y se confirmaba un total sin ella.
@@ -380,28 +403,50 @@ class _VentaSuplementoInscripcionScreenState
     {
       final sidPre =
           (widget.suplemento['id'] as num?)?.toInt();
-      if (sidPre != null) {
-        final dbPre = await LocalDb.instance.db;
-        final rowsPre = await dbPre.query('suplementos',
-            columns: ['data'], where: 'id = ?', whereArgs: [sidPre]);
-        // 1.36 H-B3 (136-716): tras el await del pre-chequeo
-        // se comprueba mounted antes de abrir el diálogo
-        // siguiente (el contexto puede estar desmontado).
-        if (!mounted) return;
-        if (rowsPre.isNotEmpty) {
-          final dataPre = jsonDecode(rowsPre.first['data'] as String)
-              as Map<String, dynamic>;
-          final stockPre = (dataPre['stock'] as num?)?.toInt() ?? 0;
-          if (widget.cantidad > stockPre) {
-            await DialogoApp.confirmar(context,
-                titulo: 'Stock insuficiente',
-                mensaje:
-                    'Solo quedan $stockPre en stock.',
-                aceptar: 'Entendido',
-                cancelar: null);
-            return;
-          }
-        }
+      // 20×20 T3 · S04-130: sin id o sin fila NO se pasa en
+      // silencio a la revisión (el fallo solo aparecía tras
+      // confirmar, dentro de la transacción): bloqueo
+      // previo nombrando la causa.
+      if (sidPre == null) {
+        await DialogoApp.confirmar(context,
+            titulo: 'Suplemento no verificado',
+            mensaje: 'No se pudo identificar el suplemento '
+                'de esta venta: no se puede confirmar sin '
+                'verificar su stock. Vuelve a la pantalla '
+                'anterior y elígelo de nuevo.',
+            aceptar: 'Entendido',
+            cancelar: null);
+        return;
+      }
+      final dbPre = await LocalDb.instance.db;
+      final rowsPre = await dbPre.query('suplementos',
+          columns: ['data'], where: 'id = ?', whereArgs: [sidPre]);
+      // 1.36 H-B3 (136-716): tras el await del pre-chequeo
+      // se comprueba mounted antes de abrir el diálogo
+      // siguiente (el contexto puede estar desmontado).
+      if (!mounted) return;
+      if (rowsPre.isEmpty) {
+        await DialogoApp.confirmar(context,
+            titulo: 'Suplemento no verificado',
+            mensaje: 'El suplemento de esta venta ya no '
+                'está en el catálogo local: no se puede '
+                'confirmar sin verificar su stock. Vuelve '
+                'a la pantalla anterior y elígelo de nuevo.',
+            aceptar: 'Entendido',
+            cancelar: null);
+        return;
+      }
+      final dataPre = jsonDecode(rowsPre.first['data'] as String)
+          as Map<String, dynamic>;
+      final stockPre = (dataPre['stock'] as num?)?.toInt() ?? 0;
+      if (widget.cantidad > stockPre) {
+        await DialogoApp.confirmar(context,
+            titulo: 'Stock insuficiente',
+            mensaje:
+                'Solo quedan $stockPre en stock.',
+            aceptar: 'Entendido',
+            cancelar: null);
+        return;
       }
     }
 
@@ -419,6 +464,69 @@ class _VentaSuplementoInscripcionScreenState
       _dupsRevision = dups;
       _revisando = true;
     });
+  }
+
+  /// 20×20 T3 · S04-129 (+ S04-130 al abrir): chequeo de
+  /// la venta heredada ANTES de que el usuario teclee al
+  /// cliente. Si algo no vale — tasa USD, cantidad,
+  /// precios, suplemento identificable o stock — se dice
+  /// aquí y se vuelve a la pantalla anterior a corregirlo,
+  /// sin formulario perdido. El chequeo de _confirmar se
+  /// conserva como revalidación (el stock puede moverse
+  /// mientras se llena el formulario).
+  Future<void> _validarVentaAlAbrir() async {
+    if (!mounted) return;
+    String? problema;
+    if (widget.moneda == 'USD' &&
+        (widget.usdTasa == null ||
+            !widget.usdTasa!.isFinite ||
+            widget.usdTasa! <= 0)) {
+      problema = 'Esta venta es en USD pero no hay una tasa '
+          'válida. Vuelve a la pantalla anterior y revisa '
+          'la valoración antes de inscribir.';
+    } else if (widget.cantidad < 1) {
+      problema = 'La cantidad de la venta no es válida. '
+          'Vuelve a la pantalla anterior y corrígela.';
+    } else if (!widget.precio.isFinite ||
+        widget.precio < 0 ||
+        !widget.precioOficial.isFinite ||
+        widget.precioOficial < 0) {
+      problema = 'El precio de la venta no es válido. '
+          'Vuelve a la pantalla anterior y corrígelo.';
+    } else {
+      final sid = (widget.suplemento['id'] as num?)?.toInt();
+      if (sid == null) {
+        problema = 'No se pudo identificar el suplemento '
+            'de esta venta. Vuelve a la pantalla anterior '
+            'y elígelo de nuevo.';
+      } else {
+        final db = await LocalDb.instance.db;
+        final rows = await db.query('suplementos',
+            columns: ['data'], where: 'id = ?', whereArgs: [sid]);
+        if (!mounted) return;
+        if (rows.isEmpty) {
+          problema = 'El suplemento de esta venta ya no '
+              'está en el catálogo local. Vuelve a la '
+              'pantalla anterior y elígelo de nuevo.';
+        } else {
+          final data = jsonDecode(rows.first['data'] as String)
+              as Map<String, dynamic>;
+          final stock = (data['stock'] as num?)?.toInt() ?? 0;
+          if (widget.cantidad > stock) {
+            problema = 'Solo quedan $stock en stock y la '
+                'venta pide ${widget.cantidad}. Vuelve a la '
+                'pantalla anterior y ajusta la cantidad.';
+          }
+        }
+      }
+    }
+    if (problema == null || !mounted) return;
+    await DialogoApp.confirmar(context,
+        titulo: 'Revisa la venta',
+        mensaje: problema,
+        aceptar: 'Volver',
+        cancelar: null);
+    if (mounted) Navigator.of(context).pop();
   }
 
   /// F3B-13: el registro efectivo de la inscripción +
