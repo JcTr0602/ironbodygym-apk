@@ -240,7 +240,13 @@ String textoResumenSemanal({
 /// Simulador B6 (hoja calculadora efímera, SOLO memoria): a partir
 /// del costo del bote actual y dos precios deslizables, devuelve
 /// costo por dosis y margen por dosis en cada variante. No toca BD.
-({double costoPorDosis, double margenSinAgua, double margenConAgua})
+/// 20×20 T5 · M14-01 (MATIZADO): sin rendimiento real
+/// (<= 0) NO hay simulación — devuelve null en vez de
+/// poner el costo por dosis a 0 y regalar un margen
+/// igual al precio entero (ganancia inventada). El
+/// costo 0 en cambio puede ser un dato real (bote sin
+/// costo registrado): no bloquea, pero la hoja lo avisa.
+({double costoPorDosis, double margenSinAgua, double margenConAgua})?
     simularPrecios({
   required double costoBote,
   required int rendimiento,
@@ -250,7 +256,8 @@ String textoResumenSemanal({
   // sin esto el simulador decía 553 en vez de 333 por dosis.
   required double costoAgua,
 }) {
-  final costoPorDosis = rendimiento > 0 ? costoBote / rendimiento : 0.0;
+  if (rendimiento <= 0) return null;
+  final costoPorDosis = costoBote / rendimiento;
   return (
     costoPorDosis: costoPorDosis,
     margenSinAgua: precioSinAgua - costoPorDosis,
@@ -484,9 +491,12 @@ String textoResumenSemanal({
       'neto_dueno': margen - comision,
       'casa_costo': casaCosto,
       'casa_n': casaN,
+      // 20×20 T5 · M14-02 (MATIZADO): sin dosis el
+      // margen medio es null («—»), no 0.0 — un 0 se
+      // leía como margen real calculado.
       'margen_medio': nDosis > 0
           ? (ingSin + ingCon - costoDosis - costoAguaCombos) / nDosis
-          : 0.0,
+          : null,
       'pct_con_agua': nDosis > 0 ? (nConAgua * 100 / nDosis) : 0.0,
     },
     ingBote: ingBote,

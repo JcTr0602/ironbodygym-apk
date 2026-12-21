@@ -961,8 +961,16 @@ class _ServiciosEstadisticasScreenState
       return;
     }
     if (!mounted) return;
-    var precioSin = vigentes.sinAgua.clamp(0.0, 2000.0).toDouble();
-    var precioCon = vigentes.conAgua.clamp(0.0, 2000.0).toDouble();
+    // 20×20 T5 · m101b-01: la siembra se acota al rango
+    // del deslizador SIN silencio — si el precio vigente
+    // cae fuera, la hoja lo dice (antes un vigente de
+    // 2.500 abría simulando 2.000 como si fuera el real).
+    final sembradoSinRecortado =
+        vigentes.sinAgua < 50 || vigentes.sinAgua > 2000;
+    final sembradoConRecortado =
+        vigentes.conAgua < 50 || vigentes.conAgua > 2000;
+    var precioSin = vigentes.sinAgua.clamp(50.0, 2000.0).toDouble();
+    var precioCon = vigentes.conAgua.clamp(50.0, 2000.0).toDouble();
     // Etiquetas del desplegable (nombre + posición, para no
     // confundir dos botes abiertos del mismo suplemento sin
     // pintar la clave interna — SL-7 G06-4).
@@ -993,6 +1001,36 @@ class _ServiciosEstadisticasScreenState
             precioConAgua: precioCon,
             costoAgua: costoAgua,
           );
+          // 20×20 T5 · M14-01/m101b-02: sin rendimiento
+          // no hay simulación que enseñar (la función
+          // devuelve null); y un bote sin costo
+          // registrado se avisa: su margen sale contra
+          // costo 0.
+          if (sim == null) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                  AppEspacio.lg,
+                  AppEspacio.lg,
+                  AppEspacio.lg,
+                  AppEspacio.lg +
+                      MediaQuery.viewInsetsOf(ctx).bottom),
+              child: const Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Simulador de precios (solo cálculo, '
+                      'no guarda nada)',
+                      style: AppTexto.titulo),
+                  SizedBox(height: 8),
+                  Text('Este bote no tiene rendimiento '
+                      'registrado (las dosis que rinde): sin '
+                      'ese dato el costo por dosis no se '
+                      'puede calcular y simular daría una '
+                      'ganancia inventada.'),
+                ],
+              ),
+            );
+          }
           return Padding(
             padding: EdgeInsets.fromLTRB(
                 AppEspacio.lg,
@@ -1026,15 +1064,47 @@ class _ServiciosEstadisticasScreenState
                   'Agua: ${fmtMonto(costoAgua)} CUP',
                   style: AppTexto.cuerpo,
                 ),
+                if (costo <= 0)
+                  Text(
+                    'Ojo: este bote no tiene costo '
+                    'registrado — el margen se calcula '
+                    'contra costo 0.',
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.errorTexto(ctx)),
+                  ),
+                if (sembradoSinRecortado || sembradoConRecortado)
+                  Text(
+                    'El precio vigente queda fuera del '
+                    'rango del simulador (50–2.000 CUP): la '
+                    'simulación parte del borde del rango, '
+                    'no del precio real.',
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.errorTexto(ctx)),
+                  ),
+                // 20×20 T5 · m102aa-03: con agua por
+                // debajo de sin agua es contradictorio
+                // (el agua se cobra, no se regala) — se
+                // dice en la hoja.
+                if (precioCon < precioSin)
+                  Text(
+                    'Ojo: el precio con agua está por '
+                    'debajo del precio sin agua.',
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.errorTexto(ctx)),
+                  ),
                 const SizedBox(height: 8),
                 Text(
                     'Precio dosis: ${fmtMonto(precioSin)} CUP '
                     '(margen ${fmtMonto(sim.margenSinAgua)} CUP/dosis)'),
                 Slider(
                   value: precioSin,
-                  min: 0,
+                  // 20×20 T5 · m102aa-06/m102ab-03:
+                  // paso de 10 CUP (antes 50: imposible
+                  // afinar) y mínimo 50 (un precio 0 no
+                  // es un precio simulable).
+                  min: 50,
                   max: 2000,
-                  divisions: 40,
+                  divisions: 195,
                   label: fmtMonto(precioSin),
                   onChanged: (v) => setD(() => precioSin = v),
                 ),
@@ -1043,9 +1113,9 @@ class _ServiciosEstadisticasScreenState
                     '(margen ${fmtMonto(sim.margenConAgua)} CUP/dosis)'),
                 Slider(
                   value: precioCon,
-                  min: 0,
+                  min: 50,
                   max: 2000,
-                  divisions: 40,
+                  divisions: 195,
                   label: fmtMonto(precioCon),
                   onChanged: (v) => setD(() => precioCon = v),
                 ),
@@ -1617,7 +1687,10 @@ class _ServiciosEstadisticasScreenState
             _fila(
                 'Casa: ${(b['casa_n'] as int?) ?? 0} consumos (a costo)',
                 cup('casa_costo')),
-          _fila('Margen medio por dosis', cup('margen_medio')),
+          // 20×20 T5 · M14-02: sin dosis no hay margen
+          // medio (null) — se pinta «—», no 0 CUP.
+          _fila('Margen medio por dosis',
+              b['margen_medio'] == null ? '—' : cup('margen_medio')),
           _fila('% de dosis con agua',
               '${((b['pct_con_agua'] as double?) ?? 0).toStringAsFixed(0)} %'),
           _fila(

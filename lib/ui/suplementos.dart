@@ -3556,8 +3556,29 @@ class _EditarSuplementoScreenState
                           OpcionSelector('CUP', 'CUP'),
                           OpcionSelector('USD', 'USD'),
                         ],
-                        alCambiar: (v) =>
-                            setState(() => _moneda = v ?? 'CUP'),
+                        alCambiar: (v) {
+                          final nueva = v ?? 'CUP';
+                          if (nueva == _moneda) return;
+                          setState(() => _moneda = nueva);
+                          // 20×20 T5 · m018-02: el precio
+                          // tecleado NO se convierte solo al
+                          // cambiar la moneda — y se dice en
+                          // el acto, no tras guardar: la
+                          // misma cifra pasaría a valer en
+                          // la otra moneda.
+                          final escrito =
+                              parseMonedaMiles(_precio.text);
+                          if (escrito != null && escrito > 0) {
+                            mostrarSnack(context,
+                                'Moneda cambiada a $nueva: el '
+                                'precio escrito (${fmtMonto(escrito)}) '
+                                'queda como ${fmtMonto(escrito)} $nueva, '
+                                'sin convertir. Revísalo antes '
+                                'de guardar.',
+                                significado:
+                                    SignificadoChip.alerta);
+                          }
+                        },
                       ),
                     ),
                   ],

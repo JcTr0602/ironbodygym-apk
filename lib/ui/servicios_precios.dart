@@ -3,7 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
 import '../localdb.dart';
-import '../negocio.dart' show fmtMonto;
+import '../negocio.dart' show fmtMonto, parsearMontoTeclado;
 import '../tipos_pago.dart';
 import '../servicios.dart';
 import '../sync.dart';
@@ -243,8 +243,12 @@ class _ServiciosPreciosScreenState
   /// se copiaba en seis sitios de esta pantalla. Es la base
   /// para resolver en un solo punto cualquier cambio de
   /// regla de parseo (c-26).
+  // 20×20 T5 · m088-02: el parser es el ÚNICO de la casa
+  // (parsearMontoTeclado): «1.500»/«1,500» = mil
+  // quinientos en precios y comisión — el reemplazo
+  // coma→punto los leía como 1.5 (factor 1000 silencioso).
   double? _parseMontoCampo(String texto) =>
-      double.tryParse(texto.trim().replaceAll(',', '.'));
+      parsearMontoTeclado(texto);
 
   String _horaHabana() {
     final h = ahoraHabana();
@@ -631,6 +635,16 @@ class _ServiciosPreciosScreenState
         final partes = e.key.split('_');
         if (partes.length == 4 && partes[0] == 'servicio') {
           final prodCrudo = pub[partes[2]];
+          // 20×20 T5 · m090aa-02: si la estructura no
+          // encaja, la clave suelta se actualiza pero la
+          // estructura pública NO — antes ese salto era
+          // silencioso y las dos fuentes podían divergir
+          // sin rastro; ahora queda en bitácora.
+          if (prodCrudo is! Map) {
+            AppLog.error('servicios_precios',
+                'estructura_metodo_sin_actualizar',
+                d: e.key);
+          }
           if (prodCrudo is Map) {
             final prod = Map<String, dynamic>.from(prodCrudo);
             pub[partes[2]] = prod;

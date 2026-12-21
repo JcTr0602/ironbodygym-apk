@@ -222,7 +222,11 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
   // precio (NaN hacía _puedeVender true y la venta rápida
   // operaba con NaN hasta reventar en los centavos).
   double? get _precioVenta {
-    final v = double.tryParse(_precio.text.trim().replaceAll(',', '.'));
+    // 20×20 T5 · m035-05/m049b-04: parser ÚNICO de la
+    // casa (parsearMontoTeclado): «1.500» y «1,500» son
+    // mil quinientos — el tryParse con coma→punto los
+    // leía como 1.5 (factor 1000 silencioso).
+    final v = parsearMontoTeclado(_precio.text);
     return (v != null && v.isFinite) ? v : null;
   }
 
@@ -1083,7 +1087,11 @@ Map<String, dynamic> snapshotSuplemento(Map<String, dynamic> crudo) {
   for (final k in const ['stock', 'precio', 'precio_cup', 'costo']) {
     final v = crudo[k];
     if (v is String) {
-      s[k] = num.tryParse(v.replaceAll(',', '.')) ?? v;
+      // 20×20 T5 · m025a-04: el snapshot parsea con el
+      // parser único («1.250,50» = 1250.50; el reemplazo
+      // coma→punto lo dejaba en «1.250.50» ilegible y el
+      // String crudo viajaba como precio/stock/costo).
+      s[k] = parsearMontoTeclado(v) ?? v;
     }
   }
   // 1.50 A8d-15: `activo` también se normaliza aquí (como
@@ -2351,9 +2359,15 @@ Future<void> _eliminarSuplemento(
     titulo: 'Eliminar suplemento',
     mensaje: mensajeConfirmacionCascada(nombre, cuentas,
         stockDirecto: (s['stock'] as num?)?.toInt() ?? 0,
-        valorStock: ((s['stock'] as num?)?.toInt() ?? 0) > 0
+        // 20×20 T5 · h4-03: sin precio visible NO hay
+        // valor que afirmar (null = la confirmación omite
+        // la cifra): el `?? 0` convertía «sin precio» en
+        // «vale 0», un cero falso en una confirmación de
+        // borrado.
+        valorStock: ((s['stock'] as num?)?.toInt() ?? 0) > 0 &&
+                precioVisibleSuplemento(s).precio != null
             ? ((s['stock'] as num?)!.toDouble() *
-                (precioVisibleSuplemento(s).precio ?? 0))
+                precioVisibleSuplemento(s).precio!)
             : null),
     aceptar: 'Eliminar',
   );

@@ -250,10 +250,15 @@ class _VentaSuplementoScreenState
   /// v1.3.4 (candado a de auditoría): la comparación se hace en centavos
   /// enteros, nunca con double directamente.
   bool get _precioDifiere {
-    final p =
-        double.tryParse(_precio.text.trim().replaceAll(',', '.'));
+    final p = parsearMontoTeclado(_precio.text);
+    if (p == null) return false;
     final ref = _oficialEnMoneda;
-    if (p == null || ref == null) return false;
+    // 20×20 T5 · m033-03: sin referencia en la moneda
+    // (sin oficial o sin tasa), un precio tecleado se
+    // trata como DISTINTO: la nota de precio no se
+    // desactiva en silencio por no tener contra qué
+    // comparar.
+    if (ref == null) return true;
     return precioDifiereEnCentavos(p, ref);
   }
 
@@ -304,7 +309,7 @@ class _VentaSuplementoScreenState
     final monedaVieja = _moneda;
     final anterior = _oficialEn(monedaVieja);
     final actual =
-        double.tryParse(_precio.text.trim().replaceAll(',', '.'));
+        parsearMontoTeclado(_precio.text);
     final sinTocar = actual == null ||
         (anterior != null && (actual - anterior).abs() < 0.01);
     String? aviso;
@@ -314,6 +319,14 @@ class _VentaSuplementoScreenState
       _esFiado = fiadoTrasCambiarMonedaVenta(m, _esFiado);
       final nuevo = _oficialEn(m);
       if (sinTocar || nuevo == null) {
+        // 20×20 T5 · m033-01: si se borra un precio que
+        // estaba escrito por no haber conversión posible,
+        // se avisa — antes solo avisaba la rama del
+        // precio editado a mano.
+        if (nuevo == null && _precio.text.trim().isNotEmpty) {
+          aviso = 'Sin tasa válida no se puede convertir '
+              'el precio: escribe el precio en $m.';
+        }
         // v1.3.1: sin conversión posible, no arrastrar el importe
         // de la otra moneda (evita 50 USD -> 50 CUP).
         _precio.text = nuevo == null
@@ -360,16 +373,20 @@ class _VentaSuplementoScreenState
     // ajustes, nunca el texto del campo (que ya no puede
     // editar, pero ningún camino futuro debe poder colar
     // otra tasa a la conversión ni a la op `usd_tasa`).
-    if (!AuthService().isOwner && _tasaOficial != null) {
+    // 20×20 T5 · m033-02: para el no-dueño manda SOLO la
+    // tasa oficial cargada de ajustes (el candado
+    // DIN2-4-01 sin excepción): si aún no cargó, no hay
+    // tasa — el campo no se reparsea «por si acaso».
+    if (!AuthService().isOwner) {
       return _tasaOficial;
     }
-    final v = double.tryParse(_tasa.text.trim().replaceAll(',', '.'));
+    final v = parsearMontoTeclado(_tasa.text);
     return (v != null && v.isFinite) ? v : null;
   }
 
   double get _total {
     final p =
-        double.tryParse(_precio.text.trim().replaceAll(',', '.')) ?? 0;
+        parsearMontoTeclado(_precio.text) ?? 0;
     return p * _cantidad;
   }
 
@@ -585,7 +602,7 @@ class _VentaSuplementoScreenState
   void _adoptarPrecioFresco(Map<String, dynamic> fresco) {
     final refAnterior = _oficialEnMoneda;
     final pCampo =
-        double.tryParse(_precio.text.trim().replaceAll(',', '.'));
+        parsearMontoTeclado(_precio.text);
     final campoEraElOficial = pCampo != null &&
         refAnterior != null &&
         !precioDifiereEnCentavos(pCampo, refAnterior);
@@ -665,7 +682,7 @@ class _VentaSuplementoScreenState
       return null;
     }
     final precio =
-        double.tryParse(_precio.text.trim().replaceAll(',', '.'));
+        parsearMontoTeclado(_precio.text);
     if (precio == null || !precio.isFinite || precio <= 0) {
       await DialogoApp.confirmar(context,
           titulo: 'Revisa el precio',
@@ -715,7 +732,7 @@ class _VentaSuplementoScreenState
       problemas.add('Solo quedan $stockActual en stock.');
     }
     final precio =
-        double.tryParse(_precio.text.trim().replaceAll(',', '.'));
+        parsearMontoTeclado(_precio.text);
     if (precio == null || !precio.isFinite || precio <= 0) {
       problemas.add('Indica un precio de venta mayor que 0.');
     }

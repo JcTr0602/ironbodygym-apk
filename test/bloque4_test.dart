@@ -557,7 +557,10 @@ void main() {
         precioConAgua: 900,
         // Argón stats MENOR: el margen con agua resta el pomo.
         costoAgua: 220,
-      );
+        // 20×20 T5 · M14-01: con rendimiento real la
+        // simulación existe (sin rendimiento devuelve
+        // null: ver g20x20_t5_g12).
+      )!;
       expect(sim.costoPorDosis, 100);
       expect(sim.margenSinAgua, 500);
       expect(sim.margenConAgua, 580);

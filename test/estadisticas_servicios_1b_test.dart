@@ -195,7 +195,9 @@ void main() {
     );
     expect(r.b['ingresos'], 0.0);
     expect(r.b['margen'], 0.0);
-    expect(r.b['margen_medio'], 0.0);
+    // 20×20 T5 · M14-02: sin dosis el margen medio es
+    // null («—»), no 0.0.
+    expect(r.b['margen_medio'], isNull);
     expect(r.b['pct_con_agua'], 0.0);
     expect(r.b['inversion_botes'], 20800.0);
     expect(r.nDosis, 0);

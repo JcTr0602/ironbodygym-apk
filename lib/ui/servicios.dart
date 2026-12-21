@@ -9,7 +9,11 @@ import '../estadisticas_servicios.dart';
 import '../etiqueta_producto.dart';
 import '../localdb.dart';
 import '../negocio.dart'
-    show edadDeCarnet, fmtMonto, kUmbralStockPomosAgua;
+    show
+        edadDeCarnet,
+        fmtMonto,
+        kUmbralStockPomosAgua,
+        parsearMontoTeclado;
 import '../permisos_entrenador.dart';
 import '../servicios.dart';
 import '../sync.dart';
@@ -1279,13 +1283,26 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       // 1.39 (Argón M3A-01): el agua suelta jamás lleva
       // comisión editable (regla A5): sin override posible
       // desde el formulario, como ya impone el payload.
+      // 20×20 T5 · m059-03: la comisión tecleada se
+      // parsea con el parser único y, si no se entiende,
+      // se avisa que manda la de siempre — antes caía al
+      // valor por defecto en silencio y se cobraba otra
+      // comisión sin que nadie lo viera.
+      final comisionTextoForm = datosVenta.comisionTexto.trim();
+      final comisionParseada = comisionTextoForm.isEmpty
+          ? null
+          : parsearMontoTeclado(comisionTextoForm);
+      if (comisionTextoForm.isNotEmpty && comisionParseada == null) {
+        _aviso(
+            'La comisión escrita no se entendió: se usó la '
+            'comisión de siempre.',
+            error: true);
+      }
       final comisionForm = _esDueno &&
               tipo != 'agua_suelta' &&
               vendedorSel != _miTid &&
               !paraDuenoCasa
-          ? (double.tryParse(
-                  datosVenta.comisionTexto.trim().replaceAll(',', '.')) ??
-              _precios?.comision)
+          ? (comisionParseada ?? _precios?.comision)
           : null;
       final responsableForm = _esDueno &&
               !paraDuenoCasa &&
@@ -4165,6 +4182,14 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
     return t;
   }
 
+  /// 20×20 T5 · m074bb-03: tope del stepper de cantidad
+  /// de la venta simple (ver su uso en el build).
+  int get _topeStepperCantidad => tipo == 'agua_suelta'
+      ? _aguaSaldo
+      : tipo == 'dosis_con_agua' && _aguaSaldo < _topeDosisEfectivo
+          ? _aguaSaldo
+          : _topeDosisEfectivo;
+
   /// 20×20 T3 · m058-01: vender «a nombre de: Yo» con el
   /// pomo propio vacío también es imposible, y se dice
   /// dentro igual que el caso sin pomo.
@@ -4181,8 +4206,9 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
         tipo != 'agua_suelta' &&
         vendedorSel != _miTid &&
         !esCasa) {
-      final c = double.tryParse(
-          comisionCtrl.text.trim().replaceAll(',', '.'));
+      // 20×20 T5 · m088-02 (familia): parser único
+      // también al validar la comisión del formulario.
+      final c = parsearMontoTeclado(comisionCtrl.text);
       if (c == null || !c.isFinite || c < 0 || c > precioUnit) {
         setState(() => errorComision =
             'Comisión inválida: escribe un monto '
@@ -4267,7 +4293,15 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
               vendedorSel != _miTid)
             _filaRecibo(
               'Comisión',
-              '${comisionCtrl.text.trim().isEmpty ? '0' : comisionCtrl.text.trim()} CUP',
+              // 20×20 T5 · m073-03: la cifra parseada y
+              // formateada, no el texto crudo («1.500»
+              // salía tal cual y el vacío disfrazado
+              // de «0 CUP» sin parsear).
+              comisionCtrl.text.trim().isEmpty
+                  ? '0 CUP'
+                  : (parsearMontoTeclado(comisionCtrl.text) == null
+                      ? 'sin definir — revísala'
+                      : '${fmtMonto(parsearMontoTeclado(comisionCtrl.text))} CUP'),
             ),
         ],
         const Divider(height: 20),
@@ -4476,6 +4510,13 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
           // el de la dosis, el saldo del pomo SIN
           // enseñarlo (topeCantidad).
           const SizedBox(height: 12),
+          // 20×20 T5 · m074bb-03: el tope del stepper con
+          // NOMBRE (antes un doble ternario dentro del
+          // onPressed, ilegible y fácil de romper al
+          // tocarlo): agua suelta → su inventario; dosis
+          // con agua → el menor entre el agua disponible
+          // y el saldo del pomo; dosis sin agua → el
+          // saldo del pomo.
           Row(
             children: [
               Text(tipo == 'agua_suelta' ? 'Pomos:' : 'Dosis:'),
@@ -4493,13 +4534,7 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                 // también por el agua común disponible, no solo
                 // por dosis (antes se elegía de más y el registro
                 // lanzaba «Sin pomos de agua» al confirmar).
-                onPressed: cantidad <
-                        (tipo == 'agua_suelta'
-                            ? _aguaSaldo
-                            : tipo == 'dosis_con_agua' &&
-                                    _aguaSaldo < _topeDosisEfectivo
-                                ? _aguaSaldo
-                                : _topeDosisEfectivo)
+                onPressed: cantidad < _topeStepperCantidad
                     ? () => setState(() => cantidad++)
                     : null,
                 icon: const Icon(Icons.add_circle_outline_rounded),
