@@ -1114,12 +1114,33 @@ class _ListasScreenState extends State<ListasScreen>
       final crudo = prefs.getString(kCobradosListasKey);
       if (crudo == null || crudo.isEmpty) return;
       final mapa = Map<String, dynamic>.from(jsonDecode(crudo) as Map);
+      // 20×20 T2 · S02-79: lo ilegible ya no se descarta
+      // en silencio — se CUENTA y queda en bitácora (el
+      // parser no se endurece: qué historial es válido es
+      // dato de dinero, no presentación; pero la pérdida
+      // deja de ser invisible).
+      var descartadas = 0;
       for (final e in mapa.entries) {
         final id = int.tryParse(e.key);
         final v = e.value;
-        if (id == null || v is! Map) continue;
+        if (id == null || v is! Map) {
+          descartadas++;
+          continue;
+        }
         // A10-16·f: lectura v2 y MIGRACIÓN del v1.
-        _cobradosPersistidos[id] = CobroPersistidoListas.desdeJson(v);
+        final leido = CobroPersistidoListas.desdeJson(v);
+        final crudas = v['ops'];
+        if (crudas is List) {
+          descartadas += crudas.length - leido.ops.length;
+          descartadas +=
+              leido.ops.where((o) => o.id.isEmpty).length;
+        }
+        _cobradosPersistidos[id] = leido;
+      }
+      if (descartadas > 0) {
+        AppLog.error('listas', 'cobrados_persistidos_descartes',
+            d: '$descartadas piezas del historial de cobros '
+                'ilegibles o sin id al leer la memoria local');
       }
     } catch (e) {
       AppLog.error('listas', 'cobrados_persistidos_lectura_fallo', d: '$e');
