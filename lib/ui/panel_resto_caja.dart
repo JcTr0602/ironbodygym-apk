@@ -1356,6 +1356,72 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
     }
   }
 
+  /// 20×20 T3 · S06-89: ¿hay algún precio tecleado que
+  /// aún no es el vigente? (el autoguardado es por blur:
+  /// salir con el campo enfocado no lo garantiza).
+  bool get _hayPrecioSinGuardar {
+    for (final k in _ctrls.keys) {
+      if (parsePrecioCampo(_ctrls[k]!.text) != _valores[k]) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// 20×20 T3 · S06-89: barrera de salida con edición de
+  /// precios sin guardar — guardar y salir, salir sin
+  /// guardar o seguir editando; nunca se sale en silencio
+  /// perdiendo lo tecleado.
+  Future<void> _barreraSalidaPrecios() async {
+    final accion = await showDialog<String>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Precios sin guardar',
+        iconoTitulo: Icons.warning_amber_rounded,
+        contenido: const Text(
+            'Tienes precios editados que aún no se han '
+            'guardado (cada precio se guarda al salir de '
+            'su campo). ¿Qué quieres hacer?'),
+        acciones: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Seguir editando')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, 'descartar'),
+              child: const Text('Salir sin guardar',
+                  style: TextStyle(color: AppColores.error))),
+          BotonPrimario(
+              texto: 'Guardar y salir',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, 'guardar')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (accion == 'descartar') {
+      Navigator.of(context).pop();
+      return;
+    }
+    if (accion == 'guardar') {
+      FocusScope.of(context).unfocus();
+      final sucias = <String>[
+        for (final k in _ctrls.keys)
+          if (parsePrecioCampo(_ctrls[k]!.text) != _valores[k]) k,
+      ];
+      for (final k in sucias) {
+        await _autoguardar(k);
+      }
+      if (!mounted) return;
+      if (!_hayPrecioSinGuardar) {
+        Navigator.of(context).pop();
+      } else {
+        mostrarSnack(context,
+            'Quedó un precio sin guardar: revisa los campos.',
+            significado: SignificadoChip.alerta);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
@@ -1364,7 +1430,14 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
           body: const Center(
               child: Text('Solo el dueño cambia precios.')));
     }
-    return Scaffold(
+    // 20×20 T3 · S06-89: la pantalla no se abandona con
+    // un precio editado sin guardar sin pasar la barrera.
+    return PopScope(
+      canPop: !_hayPrecioSinGuardar,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _barreraSalidaPrecios();
+      },
+      child: Scaffold(
       appBar: appBarIron( 'Precios por método'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando precios…')
@@ -1550,6 +1623,7 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                 ),
               ],
             ),
+      ),
     );
   }
 }
