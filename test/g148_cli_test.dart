@@ -289,6 +289,27 @@ void main() {
           ]),
           isNull);
     });
+    test('H-03: cubetas homónimas no se pisan en el juicio de completo',
+        () {
+      final ok = EstadoFuente<double>.datos(100, verificadoEn: t0);
+      final ok2 = EstadoFuente<double>.datos(50, verificadoEn: t0);
+      final mal = EstadoFuente<double>.error('fallo', ocurridoEn: t0);
+      // La homónima en error manda: sin total afirmable,
+      // aunque la otra esté verificada.
+      expect(
+          totalPorCobrarSiCompleto([
+            CubetaPorCobrar('Fiados', ok),
+            CubetaPorCobrar('Fiados', mal)
+          ]),
+          isNull);
+      // Ambas verificadas: el total suma las dos.
+      expect(
+          totalPorCobrarSiCompleto([
+            CubetaPorCobrar('Fiados', ok),
+            CubetaPorCobrar('Fiados', ok2)
+          ]),
+          150);
+    });
   });
 
   group('P-GES-44 papelera', () {

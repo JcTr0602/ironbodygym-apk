@@ -516,8 +516,15 @@ class CubetaPorCobrar {
 }
 
 double? totalPorCobrarSiCompleto(List<CubetaPorCobrar> cubetas) {
+  // 20×20 T2 · H-03: el mapa va claveado por nombre E
+  // índice — dos cubetas homónimas no se pisan: con el
+  // nombre a secas, la segunda tapaba a la primera y el
+  // resumen juzgaba «completo» un conjunto al que le
+  // faltaba una cubeta por verificar, afirmando el total
+  // con esa cubeta sumando cero.
   final resumen = resumenCarga({
-    for (final c in cubetas) c.nombre: c.fuente,
+    for (var i = 0; i < cubetas.length; i++)
+      '${cubetas[i].nombre}#$i': cubetas[i].fuente,
   });
   return resumen.totalSiVerificado(
     () => cubetas.fold<double>(0, (s, c) => s + (c.fuente.valor ?? 0)),
