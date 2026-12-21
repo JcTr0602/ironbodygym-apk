@@ -173,16 +173,25 @@ class _TarjetaDiagnosticoEspejoState
     // (El testigo es previosAntes, capturado antes de
     // re-evaluar — A1-21·d.)
     final previos = previosAntes;
+    final resultado = resultadoRescateEspejo(
+      clientesPrevios: previos,
+      clientesTrasRescate: conteoOk ? filas : null,
+    );
     setState(() {
-      _palabraRescate = palabraRescate(
-        resultadoRescateEspejo(
-          clientesPrevios: previos,
-          clientesTrasRescate: conteoOk ? filas : null,
-        ),
-        previos: previos,
-      );
+      _palabraRescate = palabraRescate(resultado, previos: previos);
     });
-    if (filas > 0 && cicloOk) {
+    // 1.53 (enjambre de sync, D10-10 CONFIRMADO): un rescate
+    // PARCIAL no se anuncia como éxito total — antes el snack
+    // salía verde con «Datos recuperados» aunque hubieran
+    // vuelto 5 de 200 clientes. La palabra parcial manda
+    // sobre el verde, haya terminado bien el ciclo o no.
+    if (resultado == ResultadoRescate.parcial) {
+      mostrarSnack(
+          context,
+          'Rescate parcial: volvieron $filas de los $previos '
+          'clientes que había.',
+          significado: SignificadoChip.alerta);
+    } else if (filas > 0 && cicloOk) {
       mostrarSnack(context, 'Datos recuperados. Ya se ven los clientes.',
           significado: SignificadoChip.exito);
     } else if (filas > 0) {
@@ -375,6 +384,34 @@ class _TarjetaDiagnosticoEspejoState
                 // corre — no se apilan lecturas del espejo.
                 onPressed: _evaluando ? null : _evaluar,
                 child: const Text('Reintentar'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    // 1.53 (enjambre de sync, D10-10 CONFIRMADO): con el
+    // espejo ya sano el diagnóstico se apaga (d == null) y la
+    // tarjeta entera desaparecía — y con ella la palabra del
+    // último rescate, que P-GES-84 manda dejar pintada. Si
+    // hubo rescate, queda una nota breve con su veredicto
+    // («Último rescate: parcial…») en vez del silencio.
+    if (_cargado && d == null && _palabraRescate != null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+            AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+        child: Tarjeta(
+          child: Row(
+            children: [
+              Icon(Icons.info_outline_rounded,
+                  color: AppColores.textoSecundario(context)),
+              const SizedBox(width: AppEspacio.sm),
+              Expanded(
+                child: Text(
+                  'Último rescate: $_palabraRescate.',
+                  style: AppTexto.cuerpo
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
               ),
             ],
           ),

@@ -85,8 +85,14 @@ void main() {
         body: TarjetaDiagnosticoEspejo(
           cicloSyncParaTest: () async {
             // La «bajada» del ciclo: el espejo recibe filas.
+            // 1.53 (D10-10): el rescate de este caso es
+            // COMPLETO (vuelven los 7 del testigo) — con 3 de
+            // 7 el desenlace honesto es «rescate parcial» y el
+            // snack de éxito total sería la mentira que la
+            // cura elimina (su caso vive en
+            // curas153_d10_rescate_parcial_test).
             final d = await LocalDb.instance.db;
-            for (var i = 1; i <= 3; i++) {
+            for (var i = 1; i <= 7; i++) {
               await d.insert(
                   'clientes', {'id': i, 'data': '{}', 'sync_seq': i});
             }
