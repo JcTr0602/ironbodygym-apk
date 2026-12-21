@@ -50,6 +50,17 @@ bool tipoCustomListoParaGuardar({
 }) =>
     haySeleccion && dias > 0 && monto > 0;
 
+/// 20×20 T5 · S04-02 (pura): ¿la fecha de inicio cae ANTES
+/// del mes en curso? Entonces el pago se asienta en la
+/// caja y la nómina de otro mes y elegirla exige la
+/// confirmación que lo nombra (en _elegirFechaInicio).
+bool inicioExigeConfirmacionRetroceso(String iso, String hoyIso) {
+  if (iso.length < 7 || hoyIso.length < 7) return false;
+  // El prefijo 'aaaa-mm' ordena como el calendario: basta
+  // comparar el mes de la fecha con el mes en curso.
+  return iso.substring(0, 7).compareTo(hoyIso.substring(0, 7)) < 0;
+}
+
 /// 20×20 T5 · S04-01: NO hay mapa de precios de referencia:
 /// ningún precio se pinta si no es el vigente cargado por
 /// _precios (el antiguo mapa 2000/600/1200/2500 quedó
@@ -153,8 +164,28 @@ class _InscribirScreenState extends State<InscribirScreen> {
     );
     if (sel == null || !mounted) return;
     String dos(int n) => n.toString().padLeft(2, '0');
-    setState(() => _fechaInicioSel =
-        '${sel.year}-${dos(sel.month)}-${dos(sel.day)}');
+    final iso =
+        '${sel.year}-${dos(sel.month)}-${dos(sel.day)}';
+    // 20×20 T5 · S04-02: retroceder MÁS ALLÁ del mes en
+    // curso mueve dinero a la caja y la nómina de OTRO
+    // mes: exige confirmación que lo nombre; sin ella la
+    // fecha no se adopta (dentro del mes, libre como
+    // siempre).
+    if (inicioExigeConfirmacionRetroceso(iso, hoyHabanaIso())) {
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Comenzó en otro mes',
+        mensaje: 'El pago de esta inscripción se asentará '
+            'el ${fmtFecha(iso)}: entrará en la CAJA y en '
+            'la NÓMINA de ese día, no en las de hoy. '
+            '¿Usar esa fecha de inicio?',
+        aceptar: 'Sí, usar esa fecha',
+        cancelar: 'Volver a hoy',
+        icono: Icons.history_rounded,
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() => _fechaInicioSel = iso);
   }
   File? _foto;
 
