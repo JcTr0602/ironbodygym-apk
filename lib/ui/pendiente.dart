@@ -831,9 +831,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
         ?.moneda;
     if (monedaDia != null) {
       if (!mounted) return;
-      mostrarSnack(context, 'El pendiente en $monedaDia se liquida en el Arqueo principal, no en la confirmación de entrega.', significado: SignificadoChip.alerta);
-      Navigator.push(context,
-          RutaIron(builder: (_) => const ArqueoScreen()));
+      // 20×20 T5 · S01-254: diálogo breve y navegar solo
+      // al pulsar «Ir al Arqueo» (antes snack + empuje
+      // inmediato, sin entrenador ni elección).
+      await _irAlArqueoConEleccion(
+        titulo: 'Se liquida en el Arqueo',
+        mensaje: 'El pendiente en $monedaDia se liquida en el Arqueo principal, no en la confirmación de entrega.',
+      );
       return;
     }
     // Fix #15 (Sol): el día ya viene separado por moneda (ver
@@ -1077,6 +1081,31 @@ class _PendienteScreenState extends State<PendienteScreen> {
   /// llevar al Arqueo, donde la liquidación sí los
   /// descuenta. Devuelve true si redirigió (el llamador
   /// aborta su flujo). Es la misma guarda que
+  /// 20×20 T5 · S01-254/259/269: ir al Arqueo desde
+  /// Pendiente es una ELECCIÓN del dueño, no un empujón:
+  /// un diálogo breve nombra el motivo (y la moneda) y se
+  /// navega solo al pulsar «Ir al Arqueo» — antes un snack
+  /// empujaba la pantalla encima y la explicación quedaba
+  /// tapada; al volver del Arqueo se recarga la lista.
+  Future<void> _irAlArqueoConEleccion({
+    required String titulo,
+    required String mensaje,
+  }) async {
+    if (!mounted) return;
+    final ir = await DialogoApp.confirmar(
+      context,
+      titulo: titulo,
+      mensaje: mensaje,
+      aceptar: 'Ir al Arqueo',
+      cancelar: 'Ahora no',
+      icono: Icons.account_balance_wallet_rounded,
+    );
+    if (!ir || !mounted) return;
+    await Navigator.push(context,
+        RutaIron(builder: (_) => const ArqueoScreen()));
+    if (mounted) _cargar();
+  }
+
   /// _confirmarPorIds aplica en línea.
   Future<bool> _redirigirArqueoSiBloqueado(int tid) async {
     final adelantos = await adelantosEnPendiente(tid);
@@ -1086,9 +1115,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
     }
     if (adelantos <= 0.01 && restoC1.abs() <= 0.01) return false;
     if (!mounted) return true;
-    mostrarSnack(context, 'Este entrenador tiene adelantos o entregas parciales sin liquidar: liquida desde Arqueo para no dejar descuadres.', significado: SignificadoChip.alerta);
-    Navigator.push(context,
-        RutaIron(builder: (_) => const ArqueoScreen()));
+    await _irAlArqueoConEleccion(
+      titulo: 'Se liquida en el Arqueo',
+      mensaje: 'Este entrenador tiene adelantos o entregas parciales sin liquidar: liquida desde Arqueo para no dejar descuadres.',
+    );
     return true;
   }
 
@@ -1121,9 +1151,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // compositor supone (ajustes C1 en vuelo) y la vía
     // segura es el Arqueo.
     if ((arq.cup - foto.total).abs() > 0.01) {
-      mostrarSnack(context, 'El pendiente de ${ent.nombre} tiene ajustes en curso: liquídalo desde el Arqueo.', significado: SignificadoChip.alerta);
-      Navigator.push(context,
-          RutaIron(builder: (_) => const ArqueoScreen()));
+      // 20×20 T5 · S01-259: también este bloqueo va con
+      // elección y recarga al volver, no con empuje seco.
+      await _irAlArqueoConEleccion(
+        titulo: 'Se liquida en el Arqueo',
+        mensaje: 'El pendiente de ${ent.nombre} tiene ajustes en curso: liquídalo desde el Arqueo.',
+      );
       return;
     }
     final monto = await showModalBottomSheet<double>(
@@ -2220,15 +2253,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
           ];
           final hayOtraMoneda = cup.length != todos.length;
           if (cup.isEmpty) {
-            mostrarSnack(context, 'El pendiente de ${_entrenadores[i].nombre} es en USD: se liquida en el Arqueo principal, no en la confirmación de entrega.', significado: SignificadoChip.alerta);
-            // DIN-A-06 (1.48, origen DIN-3-01): se ESPERA
-            // el Arqueo y se recarga al volver, como ya
-            // hace onLiquidar — sin el await, la cifra USD
-            // quedaba vieja tras liquidarla allí y la
-            // pantalla seguía reclamándola de palabra.
-            await Navigator.push(context,
-                RutaIron(builder: (_) => const ArqueoScreen()));
-            if (mounted) _cargar();
+            // 20×20 T5 · S01-269: con neto solo USD, «Cobrar
+            // todo» no abre el Arqueo automáticamente: el
+            // dueño elige ir (el await y la recarga al volver
+            // ya los traía DIN-A-06).
+            await _irAlArqueoConEleccion(
+              titulo: 'Se liquida en el Arqueo',
+              mensaje: 'El pendiente de ${_entrenadores[i].nombre} es en USD: se liquida en el Arqueo principal, no en la confirmación de entrega.',
+            );
             return;
           }
           final pseudo = PendienteDia(

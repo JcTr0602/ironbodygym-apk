@@ -354,6 +354,11 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     // error ES recarga.
     final esRecarga = !_cargaInicial || _errorCarga;
     final contadoPrevio = _contado;
+    // 20×20 T5 · S06-39: las monedas vigentes ANTES de la
+    // recarga — si la recarga las auto-cambia, lo tecleado
+    // no puede cruzar de moneda.
+    final monedaPrevia = _moneda;
+    final monedaC1Previa = _monedaC1;
     if (mounted) {
       setState(() {
         _errorCarga = false;
@@ -395,13 +400,40 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
           _modo = ModoHojaArqueo.entregaC1;
         }
         _cargaInicial = false;
-        // DIN-A-08: la siembra del contado es solo de la
-        // carga INICIAL; en recarga manda lo tecleado (la
-        // diferencia se repinta contra el esperado nuevo y
-        // el aviso de cambio lo da la vía que recargó).
-        _contado = esRecarga
-            ? contadoPrevio
-            : (_esperado > 0 ? _fmt(_esperado) : '');
+        if (!esRecarga) {
+          // 20×20 T5 · S06-38: el contado NUNCA nace
+          // sembrado con el esperado (decisión del grupo:
+          // «nunca sembrar el total como contado») — antes
+          // la carga inicial lo sembraba (DIN-A-08 lo había
+          // limitado a la inicial) y deslizar liquidaba el
+          // total sin haber contado un billete.
+          _contado = '';
+        } else if (_modo == ModoHojaArqueo.entregaC1 &&
+            _monedaC1 != monedaC1Previa) {
+          // 20×20 T5 · S06-39: la recarga auto-cambió la
+          // moneda del libro: lo tecleado era de la moneda
+          // anterior — se guarda en SU mapa y el campo nace
+          // de lo tecleado en la moneda nueva (o vacío),
+          // nunca el texto cruzado de moneda.
+          _contadoPorMoneda[monedaC1Previa] = contadoPrevio;
+          _contado = _contadoPorMoneda[_monedaC1] ?? '';
+        } else if (_modo != ModoHojaArqueo.entregaC1 &&
+            _moneda != monedaPrevia) {
+          // S06-39: ídem para la moneda del cierre.
+          _contadoCierrePorMoneda[monedaPrevia] = contadoPrevio;
+          _contado = _contadoCierrePorMoneda[_moneda] ?? '';
+        } else {
+          // DIN-A-08: en recarga sin cambio de moneda manda
+          // lo tecleado (la diferencia se repinta contra el
+          // esperado nuevo).
+          _contado = contadoPrevio;
+        }
+        // 20×20 T5 · S06-40: la recarga mueve el esperado;
+        // la limpieza del expediente (que vivía solo al
+        // teclear) se aplica también aquí, para que una
+        // explicación armada no sobreviva a una diferencia
+        // que la recarga ya extinguió.
+        _limpiarExpedienteSiSinDiferencia();
         _cargando = false;
       });
     } catch (_) {
@@ -447,8 +479,9 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
 
   /// Cambiar de modo conserva lo contado de cada modo en
   /// su mapa por moneda (DIN2-1-07) y restaura el del modo
-  /// nuevo; solo si ese modo+moneda nunca se tecleó se
-  /// siembra con su esperado.
+  /// nuevo; si ese modo+moneda nunca se tecleó, el campo
+  /// nace VACÍO (20×20 T5 · S06-38: nunca sembrar el total
+  /// como contado).
   void _cambiarModo(ModoHojaArqueo modo) {
     if (modo == _modo || _liquidando) return;
     setState(() {
@@ -461,7 +494,7 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       final guardado = _modo == ModoHojaArqueo.entregaC1
           ? _contadoPorMoneda[_monedaC1]
           : _contadoCierrePorMoneda[_moneda];
-      _contado = guardado ?? (_esperado > 0 ? _fmt(_esperado) : '');
+      _contado = guardado ?? '';
       // 1.38 (ARGON-137 B4): el expediente era de la
       // diferencia del modo anterior; no viaja.
       _abrirExp = false;
@@ -477,18 +510,24 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   void _alCambiarContado(String v) {
     setState(() {
       _contado = v;
-      final n = _contadoNum;
-      // DIN2-1-19 (1.49): la marca se limpia en TODA
-      // transición a «sin diferencia» — exacto, exceso
-      // o conteo vacío/ilegible — no solo en el exacto:
-      // la explicación vieja no puede quedar armada
-      // para un faltante distinto (el re-juicio del
-      // envío en _liquidar sigue mandando).
-      if (_abrirExp && (n == null || _esperado - n <= 0.01)) {
-        _abrirExp = false;
-        _expCtrl.clear();
-      }
+      _limpiarExpedienteSiSinDiferencia();
     });
+  }
+
+  /// DIN2-1-19 (1.49): la marca se limpia en TODA
+  /// transición a «sin diferencia» — exacto, exceso
+  /// o conteo vacío/ilegible — no solo en el exacto:
+  /// la explicación vieja no puede quedar armada
+  /// para un faltante distinto (el re-juicio del
+  /// envío en _liquidar sigue mandando). 20×20 T5 ·
+  /// S06-40: la comparten el tecleo y la recarga (que
+  /// mueve el esperado sin pasar por el tecleo).
+  void _limpiarExpedienteSiSinDiferencia() {
+    final n = _contadoNum;
+    if (_abrirExp && (n == null || _esperado - n <= 0.01)) {
+      _abrirExp = false;
+      _expCtrl.clear();
+    }
   }
 
   /// MODO C1: registrar el efectivo entregado en mano contra
@@ -567,6 +606,32 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
           return;
         }
         if (!mounted) return;
+        // 20×20 T5 · S06-43: aceptado el diálogo de exceso,
+        // se RELEE el pendiente del libro antes de
+        // registrar (decisión del grupo): si cambió
+        // mientras el dueño decidía, el exceso confirmado
+        // ya no es el real — se actualiza la hoja y se
+        // confirma de nuevo, no se registra contra la
+        // foto del diálogo.
+        final frescoTrasDialogo = await _pendDeltaC1(_monedaC1);
+        if (!mounted) return;
+        if ((frescoTrasDialogo - fresco).abs() > 0.01) {
+          setState(() {
+            if (_monedaC1 == 'USD') {
+              _deltaC1Usd = frescoTrasDialogo;
+            } else {
+              _deltaC1 = frescoTrasDialogo;
+            }
+            _liquidando = false;
+            _exitoLiquidar = false;
+          });
+          mostrarSnack(context,
+              'El pendiente del libro cambió mientras '
+              'confirmabas: ahora es ${_fmt(frescoTrasDialogo)} '
+              '$_monedaC1. Revisa la cifra y confirma de nuevo.',
+              significado: SignificadoChip.alerta);
+          return;
+        }
       }
       // DIN2-1-02 (1.49, con causa): el reintento tras
       // muerte del proceso NO se deduplica en esta
@@ -833,16 +898,25 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                       ],
                       selected: {_moneda},
                       onSelectionChanged: (s) {
+                        // 20×20 T5 · S06-42: con la liquidación
+                        // en vuelo, la moneda NO cambia — el
+                        // cierre lee _moneda tras los await y
+                        // el resultado saldría con la moneda
+                        // equivocada (el modo ya se guardaba
+                        // en _cambiarModo; las monedas no).
+                        if (_liquidando) return;
                         setState(() {
                           // DIN2-1-07 (1.49): lo contado se
                           // conserva por moneda también en
                           // Cierre, como ya hacía el C1
                           // (F2C-04): mirar la otra moneda no
                           // borra el conteo parcial tecleado.
+                          // S06-38: sin tecleo en la moneda
+                          // nueva, el campo nace vacío.
                           _contadoCierrePorMoneda[_moneda] = _contado;
                           _moneda = s.first;
-                          _contado = _contadoCierrePorMoneda[_moneda] ??
-                              (_esperado > 0 ? _fmt(_esperado) : '');
+                          _contado =
+                              _contadoCierrePorMoneda[_moneda] ?? '';
                           // 1.38 (ARGON-137 B4): la
                           // diferencia cambia de moneda; el
                           // expediente marcado no viaja.
@@ -857,8 +931,9 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                 // con el libro en cero: la recogida
                 // anticipada USD nace de pendiente cero,
                 // como en el diálogo de recogida. Cambiar
-                // re-siembra el contado con el esperado de
-                // la moneda nueva, igual que en Cierre.
+                // conserva lo contado por moneda; sin tecleo
+                // en la moneda nueva, el campo nace vacío
+                // (20×20 T5 · S06-38, como en Cierre).
                 if (esC1)
                   Padding(
                     padding:
@@ -871,14 +946,17 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                       ],
                       selected: {_monedaC1},
                       onSelectionChanged: (s) {
+                        // S06-42: tampoco en C1 cambia la
+                        // moneda con el registro en vuelo.
+                        if (_liquidando) return;
                         setState(() {
                           // F2C-04 (1.48): lo contado se
                           // conserva por moneda, como en la
                           // hoja de Pendiente.
                           _contadoPorMoneda[_monedaC1] = _contado;
                           _monedaC1 = s.first;
-                          _contado = _contadoPorMoneda[_monedaC1] ??
-                              (_esperado > 0 ? _fmt(_esperado) : '');
+                          _contado =
+                              _contadoPorMoneda[_monedaC1] ?? '';
                         });
                       },
                     ),

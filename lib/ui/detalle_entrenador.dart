@@ -104,6 +104,13 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
   // pinta «Entregado» (antes todo lo no pendiente caía en
   // _entregado y la transferencia se anunciaba entregada).
   double _transferencia = 0;
+  // 20×20 T5 · S08-78: lo cobrado por el DUEÑO en efectivo
+  // va en su PROPIA cubeta, como la transferencia — no es
+  // pendiente (nunca estuvo en la gaveta del entrenador)
+  // pero tampoco es «entregado» por él: antes caía en
+  // _entregado y el detalle anunciaba como entregado un
+  // dinero que el entrenador nunca tuvo en mano.
+  double _cobradoDueno = 0;
   double _totalAnterior = 0;
   // F2G-01: desglose del total para reconciliarlo con la lista
   // visible de «Cobros» (pagos + diarios, cada uno con su importe).
@@ -189,6 +196,10 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
         cubiertoLiquidacion: cubiertoLiquidacion,
         cobradorEsDueno: cobradorEsDueno)) {
       _pendiente += monto;
+    } else if (cobradorEsDueno) {
+      // S08-78: cobrado por el dueño — su cubeta, no la
+      // del entregado del entrenador.
+      _cobradoDueno += monto;
     } else {
       _entregado += monto;
     }
@@ -211,6 +222,7 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     _entregado = 0;
     _pendiente = 0;
     _transferencia = 0;
+    _cobradoDueno = 0;
     _totalAnterior = 0;
     _totalPagos = 0;
     _totalDiariosMonto = 0;
@@ -720,6 +732,19 @@ segments: const [
                             Text(
                                 'Por transferencia: ${fmtMonto(_transferencia)} CUP '
                                 '(directo al banco)',
+                                style: const TextStyle(
+                                    color: AppColores
+                                        .metodoTransferencia,
+                                    fontWeight:
+                                        FontWeight.w500)),
+                          // 20×20 T5 · S08-78: lo cobrado por
+                          // el dueño se nombra aparte — no
+                          // pasó por la gaveta del entrenador:
+                          // ni es su entregado ni su pendiente.
+                          if (_cobradoDueno > 0)
+                            Text(
+                                'Cobrado por el dueño: ${fmtMonto(_cobradoDueno)} CUP '
+                                '(no pasó por el entrenador)',
                                 style: const TextStyle(
                                     color: AppColores
                                         .metodoTransferencia,

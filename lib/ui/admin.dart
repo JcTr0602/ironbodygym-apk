@@ -2284,16 +2284,24 @@ class _AdminScreenState extends State<AdminScreen> {
           await bloqueoConfirmarEntregaDirecta(trainerId);
       if (!mounted) return;
       if (bloqueo.bloqueado) {
-        mostrarSnack(
+        // 20×20 T5 · S13-07: la explicación va en un diálogo
+        // y se navega solo si el dueño elige ir — antes un
+        // snack y el empuje inmediato en el mismo gesto: la
+        // pantalla nueva tapaba la explicación.
+        final ir = await DialogoApp.confirmar(
             context,
-            bloqueo.porAdelantos
+            titulo: 'Se confirma en el Arqueo',
+            mensaje: bloqueo.porAdelantos
                 ? 'Este entrenador tiene adelantos en su pendiente. '
                     'Confírmalo desde el Arqueo para que se descuenten '
                     'bien.'
                 : 'Este entrenador tiene saldo de una recogida '
                     'anticipada. Confírmalo desde el Arqueo para que '
                     'el libro cuadre.',
-            significado: SignificadoChip.alerta);
+            aceptar: 'Ir al Arqueo',
+            cancelar: 'Ahora no',
+            icono: Icons.account_balance_wallet_rounded);
+        if (!ir || !mounted) return;
         await Navigator.of(context).push(
             RutaIron(builder: (_) => const ArqueoScreen()));
         if (mounted) await _cargar();

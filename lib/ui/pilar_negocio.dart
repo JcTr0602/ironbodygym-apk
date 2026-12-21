@@ -783,6 +783,18 @@ class _TabCajaState extends State<_TabCaja> {
         '(${fmtMonto(r.entregado)} ${r.moneda}).',
         significado: SignificadoChip.exito,
       );
+    } else if (r.liquidacion == null) {
+      // 20×20 T5 · S10 m043-05 (gemela de P-GES-90 en
+      // por_decidir): un resultado de cierre SIN liquidación
+      // no puede reventar con `!` tras cerrar la hoja — el
+      // cobro YA quedó registrado y la excepción invitaba a
+      // reintentarlo: se avisa en llano, sin Deshacer, y se
+      // sigue a la recarga.
+      mostrarSnackEnMessenger(
+        messenger,
+        'Liquidación registrada para $nombre.',
+        significado: SignificadoChip.exito,
+      );
     } else {
       mostrarAvisoLiquidacionConDeshacer(
         messenger,

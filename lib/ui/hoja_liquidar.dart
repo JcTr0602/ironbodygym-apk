@@ -211,6 +211,10 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   // 1.50 (A5c-10): la lectura de «recogido sin aplicar»
   // falló: no se pinta su ausencia como verificada.
   bool _falloSinAplicar = false;
+  // 20×20 T5 · S06-36: marca PERSISTENTE del aborto por
+  // pendiente cambiado al confirmar (el snack caduca; la
+  // marca vive en la hoja hasta teclear o reintentar).
+  String? _avisoPendienteCambiado;
   String _moneda = 'CUP';
   // F2C-04 (1.48): lo tecleado se conserva por moneda —
   // cambiar de moneda no borra en silencio lo contado.
@@ -237,21 +241,17 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
     try {
       final pend = await pendienteArqueo(widget.telegramId);
       if (!mounted) return;
-      // DIN2-2-06 (1.49): antes de re-sembrar, lo TECLEADO
-      // se vuelca a _tecleadoPorMoneda — la recarga tras un
-      // mismatch de foto fresca sobrescribía el campo con
-      // el nuevo esperado y un deslizar distraído registraba
-      // el total nuevo sin contar (la gemela de arqueo sí
-      // preserva el conteo, DIN-A-08). Lo tecleado se
-      // reconoce por diferir de la semilla anterior; si el
-      // campo aún trae la semilla, manda la foto nueva.
-      final semillaPrevia = _esperado > 0
-          ? _esperado.toStringAsFixed(
-              _esperado == _esperado.roundToDouble() ? 0 : 2)
-          : '';
+      // DIN2-2-06 (1.49): lo TECLEADO se vuelca a
+      // _tecleadoPorMoneda antes de recargar — la recarga
+      // tras un mismatch de foto fresca no puede pisarlo.
+      // 20×20 T5 · S06-37: la hoja ya NO siembra el total
+      // como entregado (decisión del grupo: «nunca sembrar
+      // el total como contado»): el campo nace vacío y solo
+      // vive lo tecleado. Sin semilla, todo texto no vacío
+      // ES tecleo y se vuelca a su moneda (antes se
+      // reconocía por diferir de la semilla anterior).
       final tecleadoPrevio = _entregadoCtrl.text;
-      if (tecleadoPrevio.isNotEmpty &&
-          tecleadoPrevio != semillaPrevia) {
+      if (tecleadoPrevio.isNotEmpty) {
         _tecleadoPorMoneda[_moneda] = tecleadoPrevio;
       }
       setState(() {
@@ -261,11 +261,7 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
           _moneda = 'USD';
         }
         if (_moneda == 'USD' && _usd <= 0) _moneda = 'CUP';
-        _entregadoCtrl.text = _tecleadoPorMoneda[_moneda] ??
-            (_esperado > 0
-                ? _esperado.toStringAsFixed(
-                    _esperado == _esperado.roundToDouble() ? 0 : 2)
-                : '');
+        _entregadoCtrl.text = _tecleadoPorMoneda[_moneda] ?? '';
         _errorCarga = false;
         _cargando = false;
       });
@@ -335,6 +331,11 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
       return;
     }
     final esperado = _esperado;
+    // S06-36: un intento nuevo limpia la marca anterior;
+    // si el pendiente volvió a cambiar, el aborto la repone.
+    if (_avisoPendienteCambiado != null) {
+      setState(() => _avisoPendienteCambiado = null);
+    }
     if (esperado <= 0) {
       mostrarSnack(context,
           'No hay pendiente confirmado en $_moneda.',
@@ -366,6 +367,14 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
             '$_moneda y ahora es ${fmtMonto(esperadoFresco)} '
             '$_moneda. Revisa la cifra y confirma de nuevo.',
             significado: SignificadoChip.alerta);
+        // 20×20 T5 · S06-36: y la marca persistente en la
+        // hoja (el snack solo no basta para dinero).
+        if (mounted) {
+          setState(() => _avisoPendienteCambiado =
+              'El pendiente cambió mientras confirmabas: ahora '
+              'es ${fmtMonto(esperadoFresco)} $_moneda. Revisa '
+              'la cifra y confirma de nuevo.');
+        }
         // 1.50 A7e-14: aborto — el carril se rearma.
         if (mounted) setState(() => _exitoLiquidar = false);
         await _cargar();
@@ -524,16 +533,14 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
                           _tecleadoPorMoneda[_moneda] =
                               _entregadoCtrl.text;
                           _moneda = s.first;
+                          // 20×20 T5 · S06-37: cambiar de
+                          // moneda sin tecleo previo en ella
+                          // deja el campo VACÍO — antes se
+                          // sembraba el esperado completo de
+                          // la otra moneda y deslizar liquidaba
+                          // el total sin haberlo contado.
                           _entregadoCtrl.text =
-                              _tecleadoPorMoneda[_moneda] ??
-                                  (_esperado > 0
-                                      ? _esperado.toStringAsFixed(
-                                          _esperado ==
-                                                  _esperado
-                                                      .roundToDouble()
-                                              ? 0
-                                              : 2)
-                                      : '');
+                              _tecleadoPorMoneda[_moneda] ?? '';
                         });
                       },
                     ),
@@ -558,13 +565,32 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
                   ResumenDineroTresColumnas(
                     esperado: _esperado,
                     entregado: entregadoTecleado,
-                    queda: (_esperado - entregadoTecleado)
-                        .clamp(0, double.infinity),
+                    // 20×20 T5 · S06-35: SIN clamp — con el
+                    // clamp, teclear de más leía «Completo»
+                    // (queda 0) y el exceso se disimulaba; la
+                    // pieza (B9b-13) pinta el sobrante con su
+                    // signo cuando la cifra llega sin recortar.
+                    queda: _esperado - entregadoTecleado,
                     moneda: _moneda,
                     entregadoSinDato: entregadoSinDato,
                   ),
                   const SizedBox(height: AppEspacio.sm),
                 ],
+                // 20×20 T5 · S06-36: el cambio de pendiente
+                // detectado al confirmar queda MARCADO en la
+                // hoja hasta que el dueño teclea o reintenta —
+                // antes solo lo decía un snack que caduca.
+                if (_avisoPendienteCambiado != null)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(bottom: AppEspacio.sm),
+                    child: Text(
+                      _avisoPendienteCambiado!,
+                      style: AppTexto.cuerpo.copyWith(
+                          color: AppColores.alerta,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
                 Text(
                   // F2C-04 (1.48): sin jerga contable ni
                   // referencias al servidor en la hoja.
@@ -643,7 +669,11 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
                   // entregado (la de _liquidar, con snack,
                   // se conserva como red al deslizar).
                   errorText: _errorEntregadoEnLinea(),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => setState(() {
+                    // S06-36: al teclear, la marca del cambio
+                    // de pendiente ya cumplió su función.
+                    _avisoPendienteCambiado = null;
+                  }),
                 ),
                 const SizedBox(height: AppEspacio.sm),
                 CampoTexto(

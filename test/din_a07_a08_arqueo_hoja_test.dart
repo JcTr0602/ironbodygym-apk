@@ -147,6 +147,10 @@ void main() {
     expect(find.textContaining('25 USD'), findsWidgets);
     expect(find.textContaining('Pendiente en el libro de entregas'),
         findsOneWidget);
+    // Drenar el temporizador de flush de AppLog (3 s) antes
+    // de disponer el árbol: la lectura sin-aplicar sin BD
+    // registra error y su flush quedaba pendiente al cierre.
+    await tester.pump(const Duration(seconds: 4));
   });
 
   testWidgets(
@@ -158,6 +162,16 @@ void main() {
       ..deltaCup = 100;
     final caja = <ResultadoHojaArqueo?>[null];
     await abrirHoja(tester, f, caja);
+    // 20×20 T5 · S06-38: el contado ya NO nace sembrado —
+    // el dueño lo teclea en el pad (100, el delta del libro).
+    await tester.ensureVisible(find.byKey(const ValueKey('pad-1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('pad-1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('pad-0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('pad-0')));
+    await tester.pump();
     await deslizar(tester);
     // La op quedó EN CURSO (el completer no se resolvió).
     expect(f.completerRegistrar, isNotNull);
@@ -177,6 +191,8 @@ void main() {
     expect(caja[0]!.modo, ModoHojaArqueo.entregaC1);
     expect(caja[0]!.entregaUuid, 'uuid-entrega-1');
     expect(find.textContaining('Liquidar Arqueo'), findsNothing);
+    // Drenar el flush de AppLog antes del cierre (ver A-01).
+    await tester.pump(const Duration(seconds: 4));
   });
 
   testWidgets(
@@ -187,7 +203,20 @@ void main() {
       ..arqueoDespues = (cup: 80, usd: 0);
     final caja = <ResultadoHojaArqueo?>[null];
     await abrirHoja(tester, f, caja);
-    // Carga inicial: esperado 100, conteo sembrado en 100.
+    // Carga inicial: esperado 100 y el conteo VACÍO
+    // (20×20 T5 · S06-38: nunca sembrar el total como
+    // contado — antes nacía sembrado en 100).
+    expect(find.text('— CUP'), findsWidgets);
+    // El dueño cuenta y teclea 100 en el pad (con pump
+    // entre teclas: el pad compone sobre el valor vigente).
+    await tester.ensureVisible(find.byKey(const ValueKey('pad-1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('pad-1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('pad-0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('pad-0')));
+    await tester.pump();
     expect(find.text('100 CUP'), findsWidgets);
     await deslizar(tester);
     await tester.pumpAndSettle();
@@ -200,5 +229,7 @@ void main() {
     // …pero el conteo del dueño (100) NO fue sobrescrito
     // por el esperado nuevo: sigue en pantalla.
     expect(find.text('100 CUP'), findsWidgets);
+    // Drenar el flush de AppLog antes del cierre (ver A-01).
+    await tester.pump(const Duration(seconds: 4));
   });
 }

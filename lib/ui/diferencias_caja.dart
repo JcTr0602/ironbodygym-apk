@@ -430,7 +430,7 @@ class _DiferenciasCajaScreenState
   Future<void> _mostrarDetalleDiferencia(
       Map<String, dynamic> e) async {
     final resuelta = '${e['estado']}' == 'resuelta';
-    await showDialog<void>(
+    final abrirResolver = await showDialog<bool>(
       context: context,
       builder: (ctx) => DialogoApp(
         titulo: 'Diferencia de caja',
@@ -463,9 +463,24 @@ class _DiferenciasCajaScreenState
             expandido: false,
             onPressed: () => Navigator.pop(ctx),
           ),
+          // 20×20 T5 · S06-70: el detalle de una ABIERTA no
+          // es un callejón de solo «Cerrar»: desde aquí se
+          // entra a resolverla (el mismo diálogo de la fila);
+          // al resolver, la lista se recarga.
+          if (!resuelta)
+            BotonPrimario(
+              texto: 'Resolver',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
         ],
       ),
     );
+    if (abrirResolver == true && mounted) {
+      final ok = await mostrarDialogoResolverDiferencia(context,
+          expediente: e);
+      if (ok && mounted) _cargar();
+    }
   }
 
   Widget _fila(Map<String, dynamic> e) {

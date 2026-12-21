@@ -1335,6 +1335,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
       _aviso('El pendiente cambió: era ${fmtMonto(esperado)} '
           '$_moneda y ahora es ${fmtMonto(esperadoFresco)} '
           '$_moneda. La pantalla se actualizó; confirma de nuevo.');
+      // 20×20 T5 · S06-15: el aborto NO borra lo tecleado —
+      // la recarga conserva el conteo parcial (la bandera
+      // que _cargar consume; antes el campo renacía con el
+      // esperado completo y el parcial se perdía).
+      _preservarConteo = true;
       await _cargar();
       return;
     }
@@ -1409,6 +1414,9 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
         cancelar: '',
         icono: Icons.sync_problem_rounded,
       );
+      // 20×20 T5 · S06-15: ídem el primer aborto — lo
+      // tecleado sobrevive a la recarga del aborto.
+      _preservarConteo = true;
       await _cargar();
       return;
     }
@@ -1565,7 +1573,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     // repetir la liquidación (patrón DIN-A-07 de la hoja
     // de arqueo, extendido a esta superficie).
     return PopScope(
-      canPop: !_liquidando,
+      // 20×20 T5 · S06-17: el deshacer en vuelo también
+      // retiene la pantalla — antes PopScope solo miraba
+      // _liquidando y salir a mitad de un deshacer dejaba
+      // su resultado sin enseñar (invita a repetirlo).
+      canPop: !_liquidando && !_deshaciendo,
       child: Scaffold(
       appBar: appBarIron( 'Arqueo · ${widget.nombre}'),
       body: Column(
@@ -1826,6 +1838,24 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                       ],
                       const SizedBox(height: AppEspacio.md),
                       const Text('Nueva liquidación', style: AppTexto.subtitulo),
+                      // 20×20 T5 · S06-20: con una liquidación
+                      // de ESTA moneda ya en cola, el formulario
+                      // lo DICE: otra de la misma moneda la
+                      // rechaza la guarda del servicio hasta
+                      // que la primera sincronice (la de la
+                      // otra moneda sigue su curso cambiando
+                      // la moneda arriba).
+                      if (_uuidEnCola != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Ya hay una liquidación en $_moneda '
+                          'esperando sincronizar: otra de la '
+                          'misma moneda será rechazada hasta '
+                          'que suba.',
+                          style: AppTexto.metadato.copyWith(
+                              color: AppColores.alerta),
+                        ),
+                      ],
                       const SizedBox(height: AppEspacio.sm),
                       // 1.32 (O2F2, Pieza 4): lo entregado se
                       // teclea con el pad del mostrador; el
@@ -1895,7 +1925,15 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                         texto: 'Liquidar',
                         icono: Icons.point_of_sale_rounded,
                         cargando: _liquidando,
-                        onPressed: _liquidando ? null : _liquidar,
+                        // 20×20 T5 · S06-19: con el recogido
+                        // sin aplicar SIN LEER (_falloSinAplicar),
+                        // la cifra puede estar incompleta y la
+                        // alerta de arriba manda: Liquidar se
+                        // bloquea hasta releer, no solo se avisa
+                        // en metadato.
+                        onPressed: (_liquidando || _falloSinAplicar)
+                            ? null
+                            : _liquidar,
                       ),
                       const SizedBox(height: AppEspacio.lg),
                       const Text('Historial', style: AppTexto.subtitulo),
