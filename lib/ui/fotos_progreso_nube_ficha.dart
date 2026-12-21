@@ -1175,6 +1175,13 @@ class _VisorFotosNubeState extends State<_VisorFotosNube> {
               child: const Text('Cancelar'),
             ),
             FilledButton(
+              // 20×20 T3 · S03-215: «Eliminar» (destructivo
+              // e irreversible) va en color de error, no en
+              // el primario normal; «Cancelar» queda neutro.
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColores.error,
+                foregroundColor: Colors.white,
+              ),
               onPressed: () => Navigator.of(c2).pop(true),
               child: const Text('Eliminar'),
             ),
