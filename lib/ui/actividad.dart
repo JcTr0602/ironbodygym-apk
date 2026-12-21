@@ -1989,6 +1989,20 @@ class _ActividadScreenState extends State<ActividadScreen>
       builder: (ctx) => const _DialogoGuardarFiltro(),
     );
     if (nombre == null || nombre.isEmpty || !mounted) return null;
+    // 20×20 T3 · S01-137: un homónimo NO sobrescribe en
+    // silencio — guardar con el mismo nombre pide
+    // confirmación antes de sustituir los filtros
+    // guardados del dueño.
+    if (_guardados.any((g) => g['nombre'] == nombre)) {
+      final ok = await DialogoApp.confirmar(context,
+          titulo: 'Ya existe «$nombre»',
+          mensaje: 'Ya tienes unos filtros guardados con '
+              'ese nombre. Guardar los sustituye por los '
+              'actuales.',
+          aceptar: 'Sobrescribir',
+          peligro: true);
+      if (!ok || !mounted) return null;
+    }
     setState(() {
       _guardados.removeWhere((g) => g['nombre'] == nombre);
       _guardados.add(_snapshotFiltros(nombre, f));
@@ -5172,6 +5186,10 @@ class _DialogoGuardarFiltroState extends State<_DialogoGuardarFiltro> {
       content: TextField(
         controller: _ctrl,
         autofocus: true,
+        // 20×20 T3 · S01-137: tope de nombre — un nombre
+        // de guardado sin límite rompía los chips y las
+        // listas (el trim ya lo hacía el botón).
+        maxLength: 40,
         decoration:
             const InputDecoration(labelText: 'Nombre (ej. Cobros de Gabriel)'),
       ),

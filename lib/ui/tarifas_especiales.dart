@@ -108,8 +108,18 @@ class _TarifasScreenState extends State<TarifasScreen> {
       // 1.50 (A5e-17): nombre real con fallback «Cliente sin
       // nombre» (antes «Cliente <id>», que invita a confundir
       // a quién se le quita la especial).
+      // 20×20 T3 · S05-122: sin nombre, el teléfono del
+      // espejo distingue la tarjeta (F2G-33 sigue: nunca
+      // el id crudo) — dos «Cliente sin nombre» a secas
+      // eran indistinguibles y la tarifa se podía
+      // editar sobre el cliente equivocado.
       final nom = '${c['nombre'] ?? ''}'.trim();
-      nombres[id] = nom.isNotEmpty ? nom : 'Cliente sin nombre';
+      final tel = '${c['telefono'] ?? ''}'.trim();
+      nombres[id] = nom.isNotEmpty
+          ? nom
+          : tel.isNotEmpty
+              ? 'Cliente sin nombre · tel. $tel'
+              : 'Cliente sin nombre';
     }
     // A5e-15: una respuesta vieja no se aplica.
     if (!mounted || gen != _genCarga) return;

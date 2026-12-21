@@ -579,8 +579,11 @@ List<int> loteRevalidado({
 // ---------------------------------------------------------------------
 
 /// Identidad COMPLETA antes de cobrar: id válido y nombre.
+/// 20×20 T3 · H-02: el id se lee con el parseo tolerante
+/// del archivo — el cast directo `as num?` lanzaba si el
+/// id llegaba como texto y tumbaba el cobro.
 bool identidadCompletaParaCobrar(Map<String, dynamic> c) =>
-    ((c['id'] as num?)?.toInt() ?? 0) > 0 &&
+    (parseNumeroTolerante(c['id']) ?? 0) > 0 &&
     '${c['nombre'] ?? ''}'.trim().isNotEmpty;
 
 /// Consecuencia escrita del método al cobrar una deuda. El

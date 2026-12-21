@@ -238,6 +238,11 @@ class _SeccionActividadAppClientesState
     setState(() {
       _clienteId = id;
       _filas = [];
+      // 20×20 T3 · S01-204: las omitidas de la persona
+      // ANTERIOR no se heredan — el contador se pone a
+      // cero al elegir (antes una persona heredaba el
+      // «N filas llegaron…» de la consulta de otra).
+      _omitidas = 0;
       _descargadoEn = null;
       _desdeCache = false;
       _sinConexion = false;
