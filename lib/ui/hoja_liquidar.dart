@@ -500,7 +500,12 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
               : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_usd > 0)
+                // 20×20 T2 · S06-33: el selector solo nace
+                // si AMBAS monedas tienen pendiente — con
+                // una sola, su segmento en cero era una
+                // elección muerta (y _cargar ya deja _moneda
+                // en la moneda con importe).
+                if (_cup > 0 && _usd > 0)
                   Padding(
                     padding:
                         const EdgeInsets.only(bottom: AppEspacio.sm),
