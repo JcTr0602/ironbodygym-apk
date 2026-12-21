@@ -5945,23 +5945,45 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     );
     if (params == null || !mounted) return;
     setState(() => _actuando = true);
+    // 20×20 T3 · S04-97: la RPC va en su PROPIO try — su
+    // fallo sí es «no se pudo aplicar». Tras una RPC
+    // aplicada, la persistencia del resumen corre
+    // SIEMPRE (aunque la pantalla haya desaparecido) y
+    // ningún fallo posterior (diálogo, recarga) puede
+    // anunciarse como si la acción no se hubiera hecho.
+    ResultadoLote res;
     try {
-      final res = await _loteInvitados.ejecutar(
+      res = await _loteInvitados.ejecutar(
         _svc,
         ids: [d.id],
         accion: accion,
         dias: accion == 'plus_quitar' ? null : params.dias,
         motivo: params.motivo.isEmpty ? null : params.motivo,
       );
-      if (!mounted) return;
-      // v1.12.0 (E4): el resumen se persiste en SQLite ANTES de
-      // pintarlo, para que sobreviva a muerte del proceso.
-      final resumenPersistido =
-          await persistirResultadoLoteCompartido(
-        loteId: _loteInvitados.opIdActual,
-        accion: accion,
-        res: res,
-      );
+    } catch (e) {
+      if (mounted) {
+        mostrarSnack(context, e is InvitadoError
+                ? e.mensaje
+                : 'No se pudo aplicar la acción.', significado: SignificadoChip.error);
+      }
+      if (mounted) setState(() => _actuando = false);
+      return;
+    }
+    // v1.12.0 (E4): el resumen se persiste en SQLite ANTES de
+    // pintarlo, para que sobreviva a muerte del proceso.
+    // S04-97: sin guarda mounted — persistir es capa de
+    // datos y se debe a la RPC ya aplicada.
+    final resumenPersistido =
+        await persistirResultadoLoteCompartido(
+      loteId: _loteInvitados.opIdActual,
+      accion: accion,
+      res: res,
+    );
+    if (!mounted) {
+      _actuando = false;
+      return;
+    }
+    try {
       await showDialog<void>(
         context: context,
         builder: (_) => _DialogoResultadoLote(
@@ -5976,10 +5998,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       }
       if (mounted) _cargar();
     } catch (e) {
-      if (!mounted) return;
-      mostrarSnack(context, e is InvitadoError
-              ? e.mensaje
-              : 'No se pudo aplicar la acción.', significado: SignificadoChip.error);
+      // S04-97: la acción YA se aplicó — un fallo de la
+      // presentación jamás se anuncia como «no se pudo
+      // aplicar»; queda en bitácora.
+      AppLog.error('invitados', 'post_accion_presentacion_fallo',
+          d: '$e');
     } finally {
       if (mounted) setState(() => _actuando = false);
     }
