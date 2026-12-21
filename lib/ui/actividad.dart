@@ -814,6 +814,44 @@ VestidoImporte vestidoImporteActividad(Map<String, dynamic> a) {
   return VestidoImporte.sinCobro;
 }
 
+/// ACT-153 P-05: el núcleo de un detalle del feed — sin
+/// la coletilla « (vía APK)» que el servidor añade a las
+/// operaciones hechas desde la app y sin espacios
+/// extremos. La fila de anulación publicada trae en su
+/// detalle el MISMO núcleo que la operación original
+/// («Pago anulado: NOMBRE — 4000 CUP (mensual, efectivo)
+/// (vía APK)» frente a «NOMBRE — 4000 CUP (mensual,
+/// efectivo)»): es el puente del cruce cuando la
+/// identidad estructural no llega. Pura.
+String nucleoDetalleActividad(String detalle) {
+  var d = detalle.trim();
+  const coletilla = ' (vía APK)';
+  if (d.endsWith(coletilla)) {
+    d = d.substring(0, d.length - coletilla.length).trim();
+  }
+  return d;
+}
+
+/// ACT-153 P-05: si el detalle es de una fila de
+/// ANULACIÓN publicada, el núcleo de la operación que
+/// deshace (lo que sigue a «Pago anulado: » o «Venta
+/// anulada: »); si no lo es, ''. Pura.
+String nucleoDeAnulacionActividad(String detalle) {
+  final d = detalle.trim();
+  for (final prefijo in const ['Pago anulado: ', 'Venta anulada: ']) {
+    if (d.startsWith(prefijo)) {
+      return nucleoDetalleActividad(d.substring(prefijo.length));
+    }
+  }
+  return '';
+}
+
+/// ACT-153 P-05: ¿la fila es una anulación (la que
+/// deshace), no la original? Por su código de acción
+/// (`anular_*`, en el feed con el sufijo `_sync`). Pura.
+bool esFilaAnulacionActividad(Map<String, dynamic> a) =>
+    '${a['accion'] ?? ''}'.toLowerCase().contains('anular_');
+
 /// ACT-153 P-04: ¿esta fila puede derivar su «pagado
 /// hasta»? Solo cobros PUBLICADOS con vencimiento propio:
 /// nunca en cola (su pago aún no está en el espejo:
@@ -1406,6 +1444,12 @@ class _ActividadScreenState extends State<ActividadScreen>
     // que lee la cola directamente y las enseña todas. Los
     // estados vivos (pendiente/error/necesita_revision/
     // enviada) NUNCA se acotan: son trabajo por hacer.
+    // ACT-153 P-05: los blancos de las anulaciones que
+    // viajan en ESTA cola (pago_id / venta_id de sus
+    // payloads): el cruce con la original se resuelve tras
+    // la fusión, contra el espejo.
+    final pagosAnuladosCola153 = <int>{};
+    final ventasAnuladasCola153 = <int>{};
     _colaParcial = false;
     try {
       final db = await LocalDb.instance.db;
@@ -1659,6 +1703,20 @@ class _ActividadScreenState extends State<ActividadScreen>
         // sumar a ningún total (P-09 la excluye por su
         // estado). Antes desaparecía de la lista sin dejar
         // rastro en esta pantalla.
+        // ACT-153 P-05: y se recogen los blancos de las
+        // anulaciones vivas (una RECHAZADA no anula nada:
+        // no se recoge) para el cruce tras la fusión.
+        if (p.estado != 'rechazada') {
+          if (p.tipo == 'anular_pago') {
+            final pid = (p.payload['pago_id'] as num?)?.toInt() ??
+                int.tryParse('${p.payload['pago_id'] ?? ''}');
+            if (pid != null) pagosAnuladosCola153.add(pid);
+          } else if (p.tipo == 'anular_venta_suplemento') {
+            final vid = (p.payload['venta_id'] as num?)?.toInt() ??
+                int.tryParse('${p.payload['venta_id'] ?? ''}');
+            if (vid != null) ventasAnuladasCola153.add(vid);
+          }
+        }
         try {
           final op = p.op;
           final tipo = p.tipo;
@@ -1949,6 +2007,74 @@ class _ActividadScreenState extends State<ActividadScreen>
           fotosCarga[id] = null;
         }
       }
+    }
+    // ACT-153 P-05: el cruce anular_* → original. EXACTO
+    // O NADA (A-11): tachar una operación vigente sería
+    // el peor error de esta pantalla. Dos canales, ambos
+    // exactos:
+    // (a) estructural — las anulaciones en cola traen el
+    //     id del pago/venta en su payload; el espejo lo
+    //     resuelve al op_uuid de la operación original y
+    //     la fila del feed con ese uuid queda marcada.
+    // (b) el detalle — la anulación PUBLICADA trae en su
+    //     detalle el núcleo del detalle original: si casa
+    //     con UNA SOLA fila del mismo cliente, esa es;
+    //     con cero o con dos, no se marca nada.
+    try {
+      final uuidsAnulados = <String>{};
+      if (pagosAnuladosCola153.isNotEmpty) {
+        final filasP = await LocalDb.instance
+            .mirrorPorIds('pagos', pagosAnuladosCola153.toList());
+        for (final f in filasP) {
+          final u = '${f['op_uuid'] ?? ''}';
+          if (u.isNotEmpty) uuidsAnulados.add(u);
+        }
+      }
+      if (ventasAnuladasCola153.isNotEmpty) {
+        final filasV = await LocalDb.instance.mirrorPorIds(
+            'ventas_suplementos', ventasAnuladasCola153.toList());
+        for (final f in filasV) {
+          final u = '${f['op_uuid'] ?? ''}';
+          if (u.isNotEmpty) uuidsAnulados.add(u);
+        }
+      }
+      if (uuidsAnulados.isNotEmpty) {
+        for (final a in lista) {
+          if (a['_en_cola'] == true) continue;
+          final u = '${a['op_uuid'] ?? ''}';
+          if (u.isNotEmpty && uuidsAnulados.contains(u)) {
+            a['_anulada'] = true;
+          }
+        }
+      }
+      final conteoNucleo = <String, int>{};
+      final indiceNucleo = <String, int>{};
+      for (var i = 0; i < lista.length; i++) {
+        final a = lista[i];
+        if (a['_en_cola'] == true || esFilaAnulacionActividad(a)) {
+          continue;
+        }
+        final nucleo = nucleoDetalleActividad('${a['detalle'] ?? ''}');
+        if (nucleo.isEmpty) continue;
+        final clave = '${_clienteIdDe(a)}|$nucleo';
+        conteoNucleo[clave] = (conteoNucleo[clave] ?? 0) + 1;
+        indiceNucleo[clave] = i;
+      }
+      for (final a in lista) {
+        if (a['_en_cola'] == true || !esFilaAnulacionActividad(a)) {
+          continue;
+        }
+        final nucleo =
+            nucleoDeAnulacionActividad('${a['detalle'] ?? ''}');
+        if (nucleo.isEmpty) continue;
+        final clave = '${_clienteIdDe(a)}|$nucleo';
+        if (conteoNucleo[clave] == 1) {
+          lista[indiceNucleo[clave]!]['_anulada'] = true;
+        }
+      }
+    } catch (_) {
+      // Sin cruce no se marca nada: el motivo sigue
+      // visible en el detalle, como hasta hoy.
     }
     // ACT-153 P-04: el «pagado hasta» de la fila se resuelve
     // AQUÍ, en la carga — nunca al pintar. Para cada cobro
@@ -4993,10 +5119,42 @@ class _ActividadScreenState extends State<ActividadScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     // v1.3.7 (Fase 2, B4): resalta el término buscado.
-                    _textoResaltado(
-                      titulo,
-                      AppTexto.subtitulo.copyWith(fontWeight: FontWeight.bold),
-                      1,
+                    // ACT-153 P-05: si la operación está
+                    // ANULADA, su distintivo va en esta
+                    // misma línea, a la derecha del título:
+                    // el título se trunca antes que la
+                    // pastilla (texto + borde en error,
+                    // fondo de superficie, SIN icono — el
+                    // bloqueo ya significa «Rechazada»).
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _textoResaltado(
+                            titulo,
+                            AppTexto.subtitulo
+                                .copyWith(fontWeight: FontWeight.bold),
+                            1,
+                          ),
+                        ),
+                        if (a['_anulada'] == true) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColores.superficie(context),
+                              border: Border.all(color: AppColores.error),
+                              borderRadius:
+                                  BorderRadius.circular(AppRadio.sm),
+                            ),
+                            child: Text(
+                              'Anulada',
+                              style: AppTexto.etiqueta
+                                  .copyWith(color: AppColores.error),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     if (subtitulo.isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -5137,6 +5295,9 @@ class _ActividadScreenState extends State<ActividadScreen>
       if (_esFiado(a)) continue;
       // ACT-153 P-09: la op con problema tampoco suma.
       if (conProblemaDeSubidaActividad(a)) continue;
+      // ACT-153 P-05: la cobrada y luego ANULADA tampoco:
+      // el dinero volvió atrás.
+      if (a['_anulada'] == true) continue;
       if (a['_en_cola'] == true) {
         cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         usd = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
@@ -5186,6 +5347,10 @@ class _ActividadScreenState extends State<ActividadScreen>
     };
     var usd = 0.0;
     for (final a in items) {
+      // ACT-153 P-05: la original anulada no suma al KPI:
+      // su dinero se deshizo (la guarda es nueva: la fila
+      // del feed seguía contando como cobro).
+      if (a['_anulada'] == true) continue;
       double cup = 0, u = 0;
       String cat;
       if (a['_en_cola'] == true) {
@@ -5252,6 +5417,8 @@ class _ActividadScreenState extends State<ActividadScreen>
       // ACT-153 P-09: la op con problema no suma tampoco
       // en la cabecera del grupo.
       if (conProblemaDeSubidaActividad(a)) continue;
+      // ACT-153 P-05: ni la original anulada.
+      if (a['_anulada'] == true) continue;
       if (a['_en_cola'] == true) {
         cup += (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         usd += (a['_monto_usd'] as num?)?.toDouble() ?? 0;
