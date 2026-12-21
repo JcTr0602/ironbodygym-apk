@@ -1430,8 +1430,7 @@ class _ListasScreenState extends State<ListasScreen>
     final partes = <String>[
       '$_pasadaAvisados avisado${_pasadaAvisados == 1 ? '' : 's'}',
       if (_pasadaSinTelefono.isNotEmpty)
-        '${_pasadaSinTelefono.length} sin teléfono '
-            '(${_pasadaSinTelefono.values.join(', ')})',
+        '${_pasadaSinTelefono.length} sin teléfono',
       if (pendientes > 0) '$pendientes sin avisar',
     ];
     // F2G-15 (122-19): una pasada CORTADA no se pinta como
@@ -1439,6 +1438,24 @@ class _ListasScreenState extends State<ListasScreen>
     final textoResumen =
         '${cortada ? 'Pasada cortada' : 'Pasada terminada'}: '
         '${partes.join(' · ')}';
+    // 20×20 T3 · S02-84: los NOMBRES de los sin-teléfono
+    // ya no se interpolan en el aviso transitorio — son
+    // lo que exige actuar (pedirles el número o avisarles
+    // en persona) y van en un diálogo que queda hasta
+    // cerrarlo, uno por línea. El aviso lleva solo conteos.
+    if (_pasadaSinTelefono.isNotEmpty && mounted) {
+      DialogoApp.confirmar(
+        context,
+        titulo: cortada ? 'Pasada cortada' : 'Pasada terminada',
+        mensaje: '$textoResumen\n\n'
+            'Sin teléfono (no se les pudo avisar):\n'
+            '${_pasadaSinTelefono.values.map((n) => '• $n').join('\n')}',
+        aceptar: 'Entendido',
+        cancelar: '',
+        icono: Icons.phone_missed_rounded,
+      );
+      return;
+    }
     mostrarSnack(
       context,
       textoResumen,
