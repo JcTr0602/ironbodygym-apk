@@ -14,6 +14,6 @@ void main() {
     expect(s.contains("'sin_datos': true"), isTrue);
     expect(s.contains('AuthService().isOwner'), isTrue);
     expect(s.contains('Pago registrado · datos aún'), isTrue);
-    expect(s.contains('_ocultosNota = ids.length - reales'), isTrue);
+    expect(s.contains('_ocultosNota = ids.length - lista.length'), isTrue);
   });
 }

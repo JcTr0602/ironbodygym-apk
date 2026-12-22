@@ -134,6 +134,11 @@ Future<void> _esperar(WidgetTester tester, Finder buscador) async {
 /// DE LA REVISIÓN, y el flujo llega directo al diálogo
 /// final «Inscripción en cola».
 Future<void> _tocarConfirmar(WidgetTester tester, int veces) async {
+  // 1.53: el primario nace en «Leyendo la mensualidad…»
+  // mientras _cargarAjustes resuelve; el viaje espera a
+  // que el botón real aparezca antes de tocarlo.
+  await _esperar(
+      tester, find.text('Revisar la inscripción + venta'));
   await tester.runAsync(() async {
     await tester.tap(find.text('Revisar la inscripción + venta'));
   });

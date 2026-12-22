@@ -61,7 +61,7 @@ void main() {
     });
     test('la nómina embebida se queda; los dos enlaces salen '
         '(G41 A2)', () {
-      expect(s.contains('NominaScreen(embebida: true)'), isTrue);
+      expect(s.contains('NominaScreen(embebida: true,'), isTrue);
       // 1.41 (G41, A2): la fila de enlaces sale de la
       // pestaña — la Nómina es el hub a pantalla completa.
       expect(s.contains("'Precalculada'"), isFalse);

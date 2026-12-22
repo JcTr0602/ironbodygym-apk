@@ -371,20 +371,24 @@ void main() {
         reason: 'ni un byte de foto salió con el cobro vivo');
 
     // Paso 4 · el avión entra a mitad del push: el servidor
-    // aplica la op y la respuesta nunca vuelve. El corte
-    // muerde (la op sufre su bump: intentos=1) pero la
-    // verificación en lote del propio push descubre que el
-    // servidor SÍ la aplicó y la confirma EN LA MISMA
-    // corrida: ni se pierde, ni se duplica, ni el optimismo
-    // se revierte por un corte de red.
+    // aplica la op y la respuesta nunca vuelve. Desde la
+    // 1.53 (cura D7) el corte SIN CONTACTO ya no quema el
+    // intento (intentos queda en 0: el fallo fue de
+    // transporte, no de la op), y la verificación en lote
+    // del propio push descubre que el servidor SÍ la
+    // aplicó y la confirma EN LA MISMA corrida: ni se
+    // pierde, ni se duplica, ni el optimismo se revierte
+    // por un corte de red.
     _faseSyncOps = 'avion';
     final res1 = await SyncEngine.instance.push();
     expect(res1.corrio, isTrue);
     final op = (await db.query('ops_queue',
             where: 'op_uuid = ?', whereArgs: ['op-g2-cobro']))
         .single;
-    expect(op['intentos'], 1,
-        reason: 'el corte de red mordió: hubo bump');
+    expect(op['intentos'], 0,
+        reason: 'D7 (1.53): el fallo de transporte sin '
+            'contacto no quema intentos — antes de D7 este '
+            'pin esperaba 1');
     expect(op['estado'], 'aplicada',
         reason: 'la verificación post-push la confirmó en '
             'la misma corrida (el servidor la había aplicado)');

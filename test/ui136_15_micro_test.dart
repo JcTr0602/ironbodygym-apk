@@ -20,7 +20,7 @@ void main() {
     final fila = s.substring(iFila, iFila + 5200);
     final i = fila.indexOf("child: const Text('Rellenar'),");
     expect(i, greaterThanOrEqualTo(0));
-    final tramo = fila.substring(i, i + 380);
+    final tramo = fila.substring(i, i + 760);
     expect(tramo.contains('SizedBox(width: AppEspacio.sm)'), isTrue,
         reason: 'entre Rellenar y Salida hay un respiro');
     expect(tramo.contains("Text('Salida')"), isTrue);

@@ -74,13 +74,13 @@ void main() {
         'fecha_sesion': '2026-11-05',
         'duracion_seg': 3600,
       }));
-      expect(t, contains('Fecha: 2026-11-05'));
+      expect(t, contains('Fecha: 5/11/2026'));
       expect(t, contains('Rutina: Pecho y tríceps'));
     });
 
     test('la clave `fecha` de otros tipos sigue valiendo', () {
       final t = detalleActividadCliente(fila({'fecha': '2026-10-01'}));
-      expect(t, contains('Fecha: 2026-10-01'));
+      expect(t, contains('Fecha: 1/10/2026'));
     });
   });
 

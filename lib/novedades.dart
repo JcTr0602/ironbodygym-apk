@@ -16,6 +16,18 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.53.0', [
+    'Actividad se lee de un vistazo: cada movimiento muestra su importe y su método en la propia fila, el «pagado hasta» de cada mensualidad se ve sin abrir el detalle y las acciones de una fila salen al deslizarla',
+    'La cabecera de cada día en Actividad desglosa cuánto entró en efectivo y cuánto por transferencia, y la hoja Resumen viene reordenada y completa',
+    'Un pago ya no puede cambiar de método después de cobrado: lo que entró en efectivo queda en efectivo',
+    'Lo que falta por subir tiene su propia sección completa en Sincronización: ninguna operación viva queda escondida, y lo de otro entrenador en el mismo teléfono se ve agrupado y con su nombre',
+    'Si una operación falla por conexión sin llegar al servidor, ya no se da por perdida ni gasta sus intentos: queda apartada en el teléfono y se puede reintentar desde la propia cola',
+    'Abrir turno sin la lista de usuarios ya no bloquea: se abre con la última lista buena y el turno queda marcado «no verificado»',
+    'Los paneles ya no enseñan filas en cero ni cifras sin respaldo: lo que no suma, no aparece',
+    'La espera al comprobar permisos bajó de 12 segundos a unos 4',
+    'Los borrados importantes se señalan como tales, piden confirmación y se pueden deshacer',
+    'Mandan los precios vigentes: un precio viejo ya no se cuela en un cobro ni en una venta',
+  ]),
   Novedad('1.52.0', [
     'La comprobación de firma de las actualizaciones lee el certificado del propio archivo por varias vías: un paquete bueno ya no se rechaza por un fallo de lectura, y los parches vuelven a poder instalarse desde la app',
     'Si una actualización no se puede verificar, el aviso guarda el motivo exacto, no solo el nombre del fallo: el próximo problema de esta clase se diagnostica desde el propio teléfono',

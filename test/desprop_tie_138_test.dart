@@ -121,11 +121,19 @@ void main() {
     // Un solo segmento permanente: el de tipo.
     expect(find.byType(SegmentedButton<String>), findsOneWidget);
     // El período vive tras su botón, que nombra el activo.
+    // 20×20 T2 · m045-01: el Extracto abre en «Mes» (el mes
+    // que se cuadra), no en «Todo» como cuando nació este
+    // contrato: el viaje fija el nuevo arranque y recorre
+    // Mes → Todo → Mes por la hoja del período.
+    expect(find.text('Período · Mes'), findsOneWidget);
+    await tester.tap(find.text('Período · Mes'));
+    await jornadaDrenar(tester, vueltas: 6);
+    await tester.tap(find.widgetWithText(ListTile, 'Todo'));
+    await jornadaDrenar(tester, vueltas: 6);
     expect(find.text('Período · Todo'), findsOneWidget);
     await tester.tap(find.text('Período · Todo'));
     await jornadaDrenar(tester, vueltas: 6);
-    expect(find.text('Mes'), findsOneWidget);
-    await tester.tap(find.text('Mes'));
+    await tester.tap(find.widgetWithText(ListTile, 'Mes'));
     await jornadaDrenar(tester, vueltas: 6);
     expect(find.text('Período · Mes'), findsOneWidget);
     expect(tester.takeException(), isNull);

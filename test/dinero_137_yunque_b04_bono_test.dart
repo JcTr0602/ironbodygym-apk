@@ -34,7 +34,10 @@ void main() {
     expect(recibo(500), contains('Bonos: +500 CUP'));
   });
 
-  test('B-04: sin bono, la línea no inventa signo', () {
-    expect(recibo(0), contains('Bonos: 0 CUP'));
+  test('B-04: sin bono, la línea no aparece (y no inventa signo)', () {
+    // 1.53 (20×20): en cero la línea de bonos no se
+    // imprime — regla de la casa «filas en cero no
+    // aparecen»; con bono, el signo se conserva (B-04).
+    expect(recibo(0), isNot(contains('Bonos:')));
   });
 }

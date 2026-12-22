@@ -89,7 +89,7 @@ void main() {
       final s = src('lib/ui/panel_premios.dart');
       final guarda = s.indexOf('v.premioDias < 1 || v.premioDias > 90');
       final llamada =
-          s.indexOf('await (widget.aprobarVale ?? _aprobarReal)(v);');
+          s.indexOf('await (widget.aprobarVale ??');
       expect(guarda, greaterThanOrEqualTo(0));
       expect(llamada, greaterThan(guarda));
     });

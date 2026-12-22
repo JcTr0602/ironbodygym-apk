@@ -109,6 +109,14 @@ void main() {
     expect(find.textContaining('Fiadox'), findsNothing,
         reason: 'una venta fiada sin saldar no es una '
             'compra cobrada: fuera de la lista');
+    // 20×20 T2 · m045-01: el Extracto abre en el período
+    // «Mes» y su cabecera dice «Total Mes»; el «Total
+    // general» de este contrato es el del período «Todo»:
+    // se elige en la hoja del período antes de leerla.
+    await tester.tap(find.text('Período · Mes'));
+    await jornadaDrenar(tester, vueltas: 6);
+    await tester.tap(find.widgetWithText(ListTile, 'Todo'));
+    await jornadaDrenar(tester, vueltas: 6);
     final cabecera = find.textContaining('Total general:');
     await jornadaEsperar(tester, cabecera);
     final texto =

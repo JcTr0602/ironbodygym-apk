@@ -11,8 +11,11 @@ void main() {
     final tramo = src.substring(i, i + 1200);
     expect(tramo.contains('if (_confirmarAlVolver != null)'), isTrue);
     expect(tramo.contains('Hay un envío anterior por confirmar'), isTrue);
-    // La guarda va ANTES de asignar la confirmación nueva.
-    expect(src.indexOf('Hay un envío anterior por confirmar'),
-        lessThan(src.indexOf('_confirmarAlVolver = a;')));
+    // La guarda va ANTES de asignar la confirmación nueva
+    // (comparación DENTRO del tramo: el archivo tiene otro
+    // sitio de asignación de _confirmarAlVolver fuera de
+    // esta función desde la 1.53).
+    expect(tramo.indexOf('Hay un envío anterior por confirmar'),
+        lessThan(tramo.indexOf('_confirmarAlVolver = a;')));
   });
 }

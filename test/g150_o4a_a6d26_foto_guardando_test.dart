@@ -9,14 +9,14 @@ void main() {
   final src = File('lib/ui/inscribir.dart').readAsStringSync();
 
   test('la ventana de copia se marca y se libera en finally', () {
-    expect(src, contains('bool _fotoEncolandose = false;'));
+    expect(src, contains('int _fotosCopiando = 0;'));
     expect(src, contains('Future<void> _encolarFotoSegura({'));
-    expect(src, contains('_fotoEncolandose = false;'));
+    expect(src, contains('_fotosCopiando--;'));
   });
 
   test('dispose difiere el borrado y Quitar foto se bloquea guardando',
       () {
-    expect(src, contains('if (foto != null && !_fotoEncolandose) {'));
+    expect(src, contains('if (_fotosCopiando == 0) {'));
     expect(src, contains('onPressed: _guardando\n                                ? null'));
   });
 }
