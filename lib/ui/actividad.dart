@@ -4184,7 +4184,7 @@ class _ActividadScreenState extends State<ActividadScreen>
         final ctx = _keysChipsRapidos[clave]?.currentContext;
         if (ctx != null) {
           Scrollable.ensureVisible(ctx,
-              alignment: 0.5, duration: const Duration(milliseconds: 200));
+              alignment: 0.5, duration: AppMovimiento.desplazamientoChip);
         }
       });
     }
@@ -5287,11 +5287,16 @@ class _ActividadScreenState extends State<ActividadScreen>
                           ? 'vacio'
                           : 'contenido',
               child: (_cargando || _subiendoAhora) && _items.isEmpty
-                  ? const Padding(
+                  ? const SingleChildScrollView(
                       padding: EdgeInsets.all(AppEspacio.lg),
                       // ACT-153 P-12: esqueleto con la
                       // anatomía de la fila nueva (local a
                       // esta pantalla), no el genérico.
+                      // 1.53 (cierre de cadena): el esqueleto
+                      // va en scroll — sus 5 tarjetas miden
+                      // ~390 dp y en el hueco de 386 del Centro
+                      // de control a 800×600 desbordaba 4 px
+                      // en el primer frame (G-G-04).
                       child: _EsqueletoActividad(),
                     )
                   : _errorCarga != null && _items.isEmpty
@@ -6234,7 +6239,7 @@ class _FilaAccionActividadState extends State<_FilaAccionActividad>
   void initState() {
     super.initState();
     _ctrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 160));
+        vsync: this, duration: AppMovimiento.reveladoFila);
     _ctrl.addListener(() {
       setState(() => _revelado = _ctrl.value * _anchoPanel);
     });

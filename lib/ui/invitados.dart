@@ -6644,7 +6644,7 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
       final ctxCampo = _llavesCampoInfo[clave]?.currentContext;
       if (ctxCampo != null) {
         Scrollable.ensureVisible(ctxCampo,
-            duration: const Duration(milliseconds: 300),
+            duration: AppMovimiento.larga,
             curve: Curves.easeOut,
             alignment: 0.2);
       }

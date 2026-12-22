@@ -1303,6 +1303,16 @@ class AppMovimiento {
   /// Cifras protagonistas que cuentan hasta su valor.
   static const larga = Duration(milliseconds: 300);
 
+  /// 1.53 (UI-13): el desplazamiento corto hasta el chip
+  /// rápido recién activado en Actividad — media fila, no
+  /// media pantalla: dura menos que [desplazamiento].
+  static const desplazamientoChip = Duration(milliseconds: 200);
+
+  /// 1.53 (UI-13): el revelado de las acciones al deslizar
+  /// una fila de Actividad (el gesto P-11): un pulso breve,
+  /// más corto que [corta] en intención de respuesta.
+  static const reveladoFila = Duration(milliseconds: 160);
+
   /// El desplazamiento deliberado hasta un bloque lejano
   /// (el «bajar a Por Decidir» del Mostrador, M-4): recorre
   /// media pantalla y por eso dura más que una transición
