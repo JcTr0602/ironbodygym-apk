@@ -77,6 +77,24 @@ void main() {
     await tester.pump();
     await tester.enterText(
         find.byType(TextField).first, 'Cliente Nuevo');
+    // 20×20 T2 · S04-120: «Revisar» nace bloqueado en
+    // «Leyendo la mensualidad…» hasta que la lectura de
+    // ajustes se asienta (E/S real FFI): se sondea su
+    // llegada alternando zona real y bombas, como drenan
+    // las jornadas la llegada de una fila.
+    var listo = false;
+    for (var i = 0; i < 40 && !listo; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 80));
+      listo = find
+          .text('Revisar la inscripción + venta')
+          .evaluate()
+          .isNotEmpty;
+    }
+    expect(listo, isTrue,
+        reason: 'asentados los ajustes, el primario es '
+            '«Revisar la inscripción + venta»');
     await tester.runAsync(() async {
       // F3B-13 (CONTRATO MOVIDO): el primario del
       // formulario es «Revisar la inscripción + venta» y

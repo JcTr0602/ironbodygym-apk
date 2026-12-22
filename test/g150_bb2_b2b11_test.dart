@@ -16,7 +16,7 @@ void main() {
     expect(pro, isNot(contains('class _DialogoMedicion')));
     expect(med, contains('DialogoMedicionUnificado('));
     expect(pro, contains('DialogoMedicionUnificado('));
-    expect(pro, contains('exigePeso: true,'));
+    expect(pro, contains('exigePeso: exigePesoEste,'));
   });
 
   test('Progreso grafica también pecho, cadera y grasa', () {

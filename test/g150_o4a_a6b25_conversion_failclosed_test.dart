@@ -12,7 +12,7 @@ void main() {
   test('el fallo marca no-verificada y queda en bitácora', () {
     expect(src, contains('bool _conversionNoVerificada = false;'));
     expect(src, contains("AppLog.error('ficha acceso conversión pendiente'"));
-    expect(src, contains('_conversionNoVerificada = true)'));
+    expect(src, contains('_conversionNoVerificada = true;'));
   });
 
   test('la UI bloquea el PIN en la rama no verificada', () {

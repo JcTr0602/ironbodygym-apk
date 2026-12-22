@@ -5,10 +5,13 @@
 ///   1.25 (T29, patrón PanelPermisos) enseña solo «Solo el dueño
 ///   puede ver los usuarios.» — sin FAB ni lista — y no se
 ///   encola nada.
-/// - P6: como dueño, _crear encola Y comparte LA MISMA contraseña
-///   recortada: con '  abcdef  ' tecleada, la op encolada lleva
-///   'abcdef' y el diálogo 'Compartir credenciales' muestra
-///   'abcdef' (no la versión con espacios).
+/// - P6: como dueño, _crear encola la contraseña recortada:
+///   con '  abcdef  ' tecleada, la op encolada lleva 'abcdef'.
+///   Desde S08-116 (20×20 T4) el diálogo 'Compartir
+///   credenciales' SOLO sale con la op confirmada por el
+///   servidor: este arnés retiene el lock de sync, la op
+///   queda pendiente y lo que se fija es la AUSENCIA del
+///   diálogo y el aviso «Aún sin confirmar por el servidor».
 /// - P3: signOut limpia la caché de accesos ANTES de la purga y
 ///   del logout remoto: aunque el logout remoto falle (500 del
 ///   servidor fake), la caché queda limpia.
@@ -168,8 +171,8 @@ void main() {
       expect(ops, isEmpty);
     });
 
-    testWidgets('P6: dueño encola y comparte la misma clave recortada',
-        (tester) async {
+    testWidgets('P6: dueño encola la clave recortada y NO la '
+        'comparte sin confirmación del servidor', (tester) async {
       // Red real (GoTrue falso) fuera de la zona FakeAsync.
       await tester.runAsync(() async {
         await Supabase.instance.client.auth.signInWithPassword(
@@ -196,17 +199,45 @@ void main() {
             _campoPorEtiqueta('Nombre de usuario'), 'nuevo');
         await tester.enterText(
             _campoPorEtiqueta('Contraseña (mín. 6)'), '  abcdef  ');
+        // 20×20 T4 · S08-129: el diálogo pide CONFIRMAR la
+        // contraseña y no cierra sin coincidencia — sin este
+        // campo el «Crear» pinta el error dentro del diálogo
+        // y la op nunca se encola.
+        await tester.enterText(
+            _campoPorEtiqueta('Confirmar contraseña'), '  abcdef  ');
         await tester.tap(find.widgetWithText(ElevatedButton, 'Crear'));
-        await _pumpsHasta(tester, find.text('Compartir credenciales'));
-        // Diálogo de compartir con la clave RECORTADA.
-        // F2D-40: _compartirCredenciales pinta el texto SIN los
-        // asteriscos de formato de WhatsApp (replaceAll('*', '')),
-        // así que en pantalla se lee «Contraseña: abcdef».
-        expect(find.text('Compartir credenciales'), findsOneWidget);
-        final compartido = find.byWidgetPredicate((w) =>
-            w is Text &&
-            (w.data ?? '').contains('Contraseña: abcdef'));
-        expect(compartido, findsOneWidget);
+        // 20×20 T4 · S08-116: las credenciales SOLO se
+        // comparten con la op CONFIRMADA por el servidor.
+        // Con el lock de sync retenido, la op queda pendiente
+        // y no hay diálogo de compartir: el aviso lo dice.
+        // (Compartir a ciegas entregaba credenciales muertas
+        // si el servidor rechazaba la creación; la rama
+        // confirmada está fijada a nivel de fuente en
+        // g20x20_t4_g2_credenciales_test.dart.)
+        // El ayudante de S08-116 EMPUJA la cola antes de
+        // leer el estado: ese empuje hace E/S real y en la
+        // zona FakeAsync no avanza — la espera del aviso
+        // drena en zona real, como las jornadas drenan la
+        // llegada de una fila.
+        var sinConfirmar = false;
+        for (var i = 0; i < 60 && !sinConfirmar; i++) {
+          await tester.runAsync(() =>
+              Future<void>.delayed(const Duration(milliseconds: 100)));
+          await tester.pump(const Duration(milliseconds: 100));
+          sinConfirmar = find
+              .textContaining('Aún sin confirmar por el servidor')
+              .evaluate()
+              .isNotEmpty;
+        }
+        expect(sinConfirmar, isTrue,
+            reason: 'con la op pendiente, el aviso «Aún sin '
+                'confirmar por el servidor» sale');
+        expect(find.text('Compartir credenciales'), findsNothing,
+            reason: 'sin confirmación del servidor no se '
+                'ofrece compartir');
+        expect(
+            find.textContaining('Aún sin confirmar por el servidor'),
+            findsOneWidget);
         // La op encolada lleva la misma cadena recortada.
         final db = await LocalDb.instance.db;
         final ops = await db.query('ops_queue',

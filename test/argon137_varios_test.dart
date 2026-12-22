@@ -53,7 +53,10 @@ void main() {
       '(contrato B-04 intacto)', () {
     expect(_recibo(bonos: 500), contains('Bonos: +500 CUP'));
     expect(_recibo(bonos: -500), contains('Bonos: -500 CUP'));
-    expect(_recibo(bonos: 0), contains('Bonos: 0 CUP'));
+    // 1.53 (20×20): en cero la línea NO se imprime —
+    // regla de la casa «filas en cero no aparecen»; el
+    // signo se sigue imprimiendo cuando hay bono.
+    expect(_recibo(bonos: 0), isNot(contains('Bonos:')));
   });
 
   testWidgets(

@@ -42,7 +42,7 @@ void main() {
     // contenidoSinScroll). El contrato (el contenido
     // rueda en pantallas bajas) se conserva por esa vía.
     final s = _src('lib/ui/servicios.dart');
-    final t = _tramo(s, 'class _DialogoVentaServicioState', 6500);
+    final t = _tramo(s, 'class _DialogoVentaServicioState', 16000);
     expect(t.contains('DialogoApp('), isTrue);
     expect(t.contains('contenidoSinScroll: true'), isFalse);
     final a = _src('lib/ui/servicios_admin.dart');

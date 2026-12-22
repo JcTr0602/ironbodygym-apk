@@ -154,6 +154,11 @@ void main() {
     ));
     await tester.pump();
     await tester.enterText(find.byType(TextField).first, 'Cliente Nuevo');
+    // 1.53: el primario nace en «Leyendo la
+    // mensualidad…» mientras _cargarAjustes resuelve; el
+    // viaje espera a que el botón real aparezca.
+    await _esperar(
+        tester, find.text('Revisar la inscripción + venta'));
     await tester.runAsync(() async {
       // F3B-13 (CONTRATO MOVIDO): el primario del
       // formulario es «Revisar la inscripción + venta» y

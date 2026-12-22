@@ -41,14 +41,16 @@ void main() {
 
   group('ARG136-06 · actividad.dart no convierte con la centinela',
       () {
-    test('ningún sitio usa `_tasaUsd > 0`; los cuatro usan > 1.0',
+    test('ningún sitio usa `_tasaUsd > 0`; los cinco usan > 1.0',
         () {
       final src = File('lib/ui/actividad.dart').readAsStringSync();
       expect(src.contains('_tasaUsd > 0'), isFalse,
           reason: 'la centinela 1.0 no debe activar conversiones');
-      expect('_tasaUsd > 1.0'.allMatches(src).length, 4,
+      expect('_tasaUsd > 1.0'.allMatches(src).length, 5,
           reason: '_montoCupTotal, tasaDisponible de la hoja, '
-              '_totalEnRango y _comparativa');
+              '_totalEnRango, _comparativa y el quinto sitio '
+              'que sumó el rediseño de Actividad (1.53), con '
+              'la misma guarda > 1.0');
     });
   });
 }

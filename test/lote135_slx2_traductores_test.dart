@@ -72,9 +72,9 @@ void main() {
       expect(t, 'Plus retirado');
     });
 
-    test('una clave inventada cae a «Acción registrada»', () {
+    test('una clave inventada cae a «Acción de auditoría registrada»', () {
       expect(tituloActividadCliente(_fila('accion_nueva_2099')),
-          'Acción registrada');
+          'Acción de auditoría registrada');
     });
 
     test('las conocidas previas conservan su texto', () {

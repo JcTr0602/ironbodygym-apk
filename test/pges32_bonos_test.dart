@@ -5,6 +5,7 @@
 /// negativo como DESCUENTO con nota obligatoria.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/nomina.dart';
 
 void main() {
@@ -68,20 +69,42 @@ void main() {
     expect(entCapturado, 'carlos');
   });
 
-  testWidgets('un inicial fuera de las opciones cae a «ambos»', (tester) async {
+  testWidgets('un inicial fuera de las opciones NO cae a '
+      '«ambos»: sin destino no se guarda hasta elegir (S08-38)',
+      (tester) async {
     String? entCapturado;
+    var llamadas = 0;
     await abrirHoja(
       tester,
       alGuardar: ({required entrenador, required monto, required nota, tokenIntento}) async {
+        llamadas++;
         entCapturado = entrenador;
         return true;
       },
       entrenadorInicial: 'fantasma',
     );
+    // La hoja lo dice en el acto: quedó sin destino.
+    expect(find.textContaining('Sin destino'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).at(0), '100');
     await tester.tap(find.text('Guardar bono'));
     await tester.pumpAndSettle();
-    expect(entCapturado, 'ambos');
+    expect(llamadas, 0,
+        reason: 'S08-38: un inicial nombrado fuera de los '
+            'destinos ya no cae a «ambos» en silencio: sin '
+            'destino válido el guardado se bloquea');
+    expect(
+        find.text('El destino que traía esta hoja ya no está '
+            'entre las personas: elige el destino antes de guardar.'),
+        findsOneWidget);
+    expect(find.byType(HojaAgregarBono), findsOneWidget);
+    // Al elegir un destino válido, el guardado sale con él.
+    await tester.tap(find.byType(SelectorIronForm<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Duany'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar bono'));
+    await tester.pumpAndSettle();
+    expect(entCapturado, 'duany');
   });
 
   testWidgets('descuento sin nota no se guarda y lo dice', (tester) async {

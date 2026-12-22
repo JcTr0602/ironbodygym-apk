@@ -270,9 +270,13 @@ void main() {
       // UN validador (stock/precio/tasa): la finitud del
       // precio vive una sola vez en _validarStockPrecioTasa
       // y AMBOS flujos lo llaman. Se fija eso.
-      expect('!precio.isFinite'.allMatches(vs).length, 1,
+      expect('!precio.isFinite'.allMatches(vs).length, 2,
           reason: 'la finitud del precio vive en el '
-              'validador único compartido');
+              'validador único compartido y en el enumerador '
+              'de problemas corregibles de la misma pantalla '
+              '(1.53), que repite la condición para LISTAR el '
+              'problema sin bloquear; las dos rutas de venta '
+              'siguen pasando por el validador');
       expect('_validarStockPrecioTasa();'.allMatches(vs).length,
           greaterThanOrEqualTo(2),
           reason: 'las dos rutas de venta validan el precio '

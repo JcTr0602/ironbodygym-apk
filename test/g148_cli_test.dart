@@ -30,7 +30,7 @@ void main() {
         () async {
       final g = GuardiaAccionSensible();
       expect(await g.ejecutar(() async => throw StateError('x')),
-          DesenlaceAccion.fallo);
+          DesenlaceAccion.sinConfirmar);
       expect(textoDesenlaceAccion(DesenlaceAccion.sinConfirmar),
           contains('sin confirmar'));
     });

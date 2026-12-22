@@ -103,8 +103,11 @@ void main() {
   });
 
   group('textoEstadoVentaPlus (ADJ-SISG-08)', () {
-    test('sin claves: activa por transferencia (defaults)', () {
-      expect(textoEstadoVentaPlus(const {}),
+    test('sin claves de métodos: activa por transferencia (defaults)', () {
+      // 1.53 (T5 M01-14): sin precio fijado el texto manda
+      // «Precio sin fijar» antes que los métodos; el caso
+      // de los defaults siembra el precio como en campo.
+      expect(textoEstadoVentaPlus(const {'precio_app_plus': 1000}),
           'Activa · Transferencia');
     });
 
@@ -121,7 +124,7 @@ void main() {
     test('el cripto se nombra como método cuando su ajuste '
         'está encendido (Yunque Y-1)', () {
       expect(
-          textoEstadoVentaPlus(const {'plus_venta_cripto': 1}),
+          textoEstadoVentaPlus(const {'precio_app_plus': 1000, 'plus_venta_cripto': 1}),
           'Activa · Transferencia y Cripto');
     });
 
@@ -129,6 +132,7 @@ void main() {
         () {
       expect(
           textoEstadoVentaPlus(const {
+            'precio_app_plus': 1000,
             'plus_venta_transferencia': 0,
             'plus_venta_cripto': 1,
           }),
@@ -138,6 +142,7 @@ void main() {
     test('activa sin métodos activos se dice tal cual', () {
       expect(
           textoEstadoVentaPlus(const {
+            'precio_app_plus': 1000,
             'plus_venta_transferencia': 0,
           }),
           'Activa · Sin métodos activos');

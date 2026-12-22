@@ -14,7 +14,10 @@ void main() {
       // (el parseo de miles vive en el editor, no aquí); el
       // stock entero sí se normaliza a número.
       expect(s['stock'], 12);
-      expect(s['precio'], '3.000,50');
+      expect(s['precio'], 3000.5,
+          reason: '1.53 (T5 m025a-04): el snapshot PARSEA el '
+              'texto con el parser único y guarda el número; '
+              'el texto crudo ya no viaja como precio');
       expect(s['nombre'], 'Creatina');
     });
     test('nombre ausente no rompe la ficha', () {

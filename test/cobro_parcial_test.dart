@@ -320,7 +320,10 @@ void main() {
       await tester.tap(find.text('abrir'));
       await tester.pumpAndSettle();
       expect(find.text('Cobrar parcial — Duany'), findsOneWidget);
-      expect(find.text('Pendiente total: 4.800 CUP'),
+      // La casa compone los importes con espacio duro
+      // U+00A0 (fmtMontoConMoneda, 136-309/318): la
+      // expectativa lo fija tal cual sale en pantalla.
+      expect(find.text('Pendiente total: 4.800\u00A0CUP'),
           findsOneWidget);
       // 1.32 (O2F2): la hoja compone con el PAD empotrado;
       // teclear = tocar las teclas del pad.
@@ -349,9 +352,13 @@ void main() {
       expect(resultado, isNull);
       expect(find.text('Cobrar parcial — Duany'), findsOneWidget);
       // Atajo Todo: fija el total y confirmar lo devuelve.
+      // 1.50 B3-21: con el importe válido, el primario lleva
+      // el importe en su rótulo («Confirmar · 4.800 CUP»);
+      // «Confirmar cobro» a secas es el rótulo del estado
+      // inválido (el de arriba, deshabilitado).
       await tester.tap(find.text('Todo'));
       await tester.pump();
-      await tester.tap(find.text('Confirmar cobro'));
+      await tester.tap(find.text('Confirmar · 4.800 CUP'));
       await tester.pumpAndSettle();
       expect(resultado, 4800);
     });

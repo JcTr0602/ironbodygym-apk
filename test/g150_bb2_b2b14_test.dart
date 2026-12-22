@@ -29,6 +29,6 @@ void main() {
     final s = File('lib/ui/pestana_progreso.dart').readAsStringSync();
     expect(s, contains("'Pecho: \${_fmt1(m.pechoCm!)} cm'"));
     expect(s, contains("'Grasa corporal: \${_fmt1(m.grasaPct!)} %'"));
-    expect(s, contains('medicionTieneMetricas(m) ? () => _verDetalle(m) : null'));
+    expect(s, contains('medicionEsTocable(m) ? () => _verDetalle(m) : null'));
   });
 }

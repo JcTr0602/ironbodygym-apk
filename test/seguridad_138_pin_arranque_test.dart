@@ -53,13 +53,13 @@ void main() {
       final inicio =
           fuente.indexOf('Future<void> _dialogosDeArranque()');
       expect(inicio, greaterThan(-1));
-      final cuerpo = fuente.substring(inicio, inicio + 2400);
+      final cuerpo = fuente.substring(inicio, inicio + 4000);
       // La secuencia conserva el orden H-04, pero cada
       // paso (salvo el candado que abre) se espera vía el
       // envoltorio _pasoArranque('nombre', paso) que
       // nombra y guarda cada paso: se fijan esas llamadas.
       const pasos = [
-        '_arranqueBloqueo()',
+        'await _arranqueBloqueo()',
         "_pasoArranque('permisos', _verificarPermisos)",
         "_pasoArranque('cierres_auto', _verificarCierresAuto)",
         "_pasoArranque('curacion', _presentarCuracionPendiente)",

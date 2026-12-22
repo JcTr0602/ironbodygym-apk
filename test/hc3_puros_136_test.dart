@@ -58,7 +58,7 @@ void main() {
         'fecha': '2026-11-18',
       }));
       expect('Fecha:'.allMatches(s).length, 1);
-      expect(s, contains('Fecha: 2026-11-17'));
+      expect(s, contains('Fecha: 17/11/2026'));
     });
     test('entrenador por nombre; solo id → se omite', () {
       expect(
@@ -223,7 +223,9 @@ void main() {
     test('códigos internos → etiquetas legibles', () {
       expect(etiquetaEstadoSolicitud('por_enviar'), 'Por enviar');
       expect(etiquetaEstadoSolicitud('atendida'), 'Atendida');
-      expect(etiquetaEstadoSolicitud('desconocido'), 'Pendiente');
+      expect(etiquetaEstadoSolicitud('desconocido'), 'Sin estado',
+          reason: '1.53: un código desconocido no se disfraza '
+              'de «Pendiente» — la etiqueta honesta es «Sin estado»');
     });
   });
 }

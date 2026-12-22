@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final src = File('lib/ui/ficha.dart').readAsStringSync();
-  final ini = src.indexOf('Future<bool> _abrirWhatsAppRegalo');
+  final ini = src.indexOf('Future<String> _guardarTelefonoRegalo');
   final f = src.substring(ini, src.indexOf('_compartirTarjetaRegalo', ini));
 
   test('updateMirrorTelefono y queueOp comparten transacción', () {

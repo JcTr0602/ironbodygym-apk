@@ -19,6 +19,7 @@ Widget _cabecera({
   File? foto,
   String? heroTag,
   String? telefonoTexto,
+  bool telefonoEsWa = false,
 }) =>
     MaterialApp(
       home: Scaffold(
@@ -34,6 +35,7 @@ Widget _cabecera({
           onCambiarFoto: () {},
           pagadoHastaTexto: '05/12/2026',
           telefonoTexto: telefonoTexto,
+          telefonoEsWa: telefonoEsWa,
             )),
       ),
     );
@@ -88,8 +90,14 @@ void main() {
       (t) async {
     // 1.41 (G41-FICHA): el teléfono es el ancla derecha
     // del piso operativo; con número válido para wa.me
-    // la etiqueta dice «WhatsApp» (matiz M2).
-    await t.pumpWidget(_cabecera(telefonoTexto: '58191577'));
+    // la etiqueta dice «WhatsApp» (matiz M2). La ficha
+    // real calcula telefonoEsWa del número efectivo
+    // (≥10 dígitos con prefijo); el widget ya no lo
+    // presume por defecto (20×20: el default pasó a
+    // false — quien no lo dice, no promete WhatsApp),
+    // así que el arnés lo pasa como lo pasaría la ficha.
+    await t.pumpWidget(_cabecera(
+        telefonoTexto: '58191577', telefonoEsWa: true));
     expect(find.text('WhatsApp'), findsOneWidget);
     expect(find.text('58191577'), findsOneWidget);
     await t.pumpWidget(_cabecera());

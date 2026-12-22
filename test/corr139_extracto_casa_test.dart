@@ -82,6 +82,15 @@ void main() {
       expect(find.textContaining('Casavent'), findsWidgets,
           reason: 'la venta a Casa entra en el Extracto');
       expect(find.textContaining('Normalina'), findsWidgets);
+      // 20×20 T2 · m045-01: el Extracto abre en el período
+      // «Mes» y su cabecera dice «Total Mes»; el «Total
+      // general» de este contrato (G4-01) es el del período
+      // «Todo»: se elige en la hoja del período antes de
+      // leer la cabecera.
+      await tester.tap(find.text('Período · Mes'));
+      await jornadaDrenar(tester, vueltas: 6);
+      await tester.tap(find.widgetWithText(ListTile, 'Todo'));
+      await jornadaDrenar(tester, vueltas: 6);
       final cabecera = find.textContaining('Total general:');
       await jornadaEsperar(tester, cabecera);
       final texto = tester.widget<Text>(cabecera.first).data ?? '';

@@ -66,12 +66,14 @@ void main() {
     expect(f.detalle, contains('4.500'));
   });
 
-  test('el efectivo por liquidar escribe CAMPO-15 en su contrato', () {
+  test('el efectivo por liquidar nombra la guarda del dueño en llano', () {
     final filas = pendientesAtencion(_foto(pendiente: [
       {'nombre': 'Duany', 'total': 4000.0, 'total_usd': 0.0},
     ]));
     final f = filas.singleWhere((x) => x.destino == DestinoAtencion.arqueo);
-    expect(f.detalle, contains('CAMPO-15'));
+    // 1.53 (20×20): el código interno CAMPO-15 salió del
+    // texto al usuario; la guarda se nombra en llano.
+    expect(f.detalle, contains('El dueño no se liquida a sí mismo'));
   });
 
   test('fuente sin cargar se declara; vacío verificado no pinta fila', () {
@@ -121,6 +123,10 @@ void main() {
       clientesActivos: 0,
       stockCritico: 0,
       pendientesSubir: 0,
+      // 1.53 (20×20): el default de datosVerificados pasó
+      // a false (sin verificar salvo prueba); el caso
+      // verificado lo pide explícito.
+      datosVerificados: true,
     );
     expect(verificado[3].estado, 'Reservas y stock al día');
     // Y el distintivo suma exactamente lo que su franja lista.

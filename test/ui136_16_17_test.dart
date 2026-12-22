@@ -35,7 +35,7 @@ void main() {
     final tramo = s.substring(i, i + 12000);
     expect(
         tramo.contains(
-            "fmtMonto((f['monto'] as num?)?.toDouble() ?? 0)"),
+            "fmtMonto((f['monto'] as num).toDouble())"),
         isTrue);
     expect(tramo.contains('toStringAsFixed(0)'), isFalse,
         reason: 'en la lista de adelantos no queda formato '

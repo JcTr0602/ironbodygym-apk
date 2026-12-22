@@ -13,6 +13,17 @@ import 'package:ironbody_gym/ui/centro_compras.dart';
 
 import 'jornada_ayudas.dart';
 
+/// 20×20 T2 · m045-01: el Extracto abre en el período
+/// «Mes» y las ventas sembradas son del 2026-11-03: se
+/// elige «Todo» en la hoja del período para verlas (y
+/// para que la cabecera diga «Total general»).
+Future<void> _elegirPeriodoTodo(WidgetTester tester) async {
+  await tester.tap(find.text('Período · Mes'));
+  await jornadaDrenar(tester, vueltas: 6);
+  await tester.tap(find.widgetWithText(ListTile, 'Todo'));
+  await jornadaDrenar(tester, vueltas: 6);
+}
+
 Future<void> _sembrarVenta() async {
   await LocalDb.instance.upsertMirror('suplementos', 1, {
     'id': 1,
@@ -55,6 +66,7 @@ void main() {
       home: CentroComprasScreen(),
     ));
     await jornadaDrenar(tester, vueltas: 8);
+    await _elegirPeriodoTodo(tester);
     await jornadaEsperar(
         tester, find.textContaining('Creatina Centro'));
     expect(find.textContaining('03/11/2026'), findsWidgets,
@@ -112,6 +124,7 @@ void main() {
       home: CentroComprasScreen(),
     ));
     await jornadaDrenar(tester, vueltas: 8);
+    await _elegirPeriodoTodo(tester);
     final cabecera = find.textContaining('Total general:');
     await jornadaEsperar(tester, cabecera);
     final antes = tester.getTopLeft(cabecera).dy;
