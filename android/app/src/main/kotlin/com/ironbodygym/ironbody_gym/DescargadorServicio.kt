@@ -42,6 +42,7 @@ object EstadoDescargaNativa {
     const val PAUSADA = "pausada"
     const val ERROR = "error"
     const val INACTIVA = "inactiva"
+    const val CANCELADA = "cancelada"
 
     @Volatile var resultado: String = INACTIVA
     @Volatile var bytes: Long = 0
@@ -96,6 +97,24 @@ class DescargadorServicio : Service() {
         private const val NOTIF_ID = 2902
         private const val WAKELOCK_MS = 30 * 60 * 1000L
         private const val PREFS = "descarga_nativa"
+
+        // 1.54 · Cura descargador (cadena B): retira lo
+        // que mantiene REANUDABLE una sesión pausada —
+        // los parámetros guardados en preferencias y la
+        // notificación quieta con «Reanudar». Lo llama
+        // el puente cuando Dart cancela una sesión que
+        // ya está pausada (el servicio se detuvo: nadie
+        // consumiría la bandera de cancelación, y sin
+        // este retiro la notificación podía relanzar la
+        // descarga sobre una carpeta ya descartada por
+        // Dart, sin estado y sin supervisión).
+        fun retirarSesionPausada(context: Context) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().clear().apply()
+            val nm = context.getSystemService(
+                Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+        }
 
         fun intentIniciar(
             context: Context,

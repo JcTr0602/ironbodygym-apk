@@ -24,7 +24,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'actualizacion_app.dart';
@@ -378,7 +377,27 @@ class ActualizadorControlador {
     _oferta = oferta;
     final almacen = await _almacenDe(oferta);
     var estado = await almacen.leerEstado();
+    // 1.54 · Cura descargador (cadena B del diagnóstico
+    // de la 0.7.3 de GymCuba, paridad): ningún descarte
+    // de este refresco borra una carpeta bajo una
+    // sesión nativa viva o reanudable — primero se
+    // retira la sesión (la híbrida la cancela y espera
+    // su parada real) y solo entonces se borra. La
+    // consulta se memoiza: un refresco retira como
+    // mucho una vez, y solo cuando hay algo que
+    // descartar (una sesión pausada legítima sin
+    // descarte a la vista no se toca).
+    bool? descarteSeguro;
+    Future<bool> puedeDescartar() async =>
+        descarteSeguro ??= await _hibrido.asegurarSinSesionNativa();
     if (estado != null && !estado.coincideCon(oferta)) {
+      if (!await puedeDescartar()) {
+        // La sesión sigue viva tras la cota: el estado
+        // se devuelve TAL CUAL está persistido (como
+        // con una operación activa, N-02) y el descarte
+        // queda para el siguiente refresco.
+        return estado;
+      }
       await almacen.descartar();
       estado = null;
     }
@@ -398,9 +417,16 @@ class ActualizadorControlador {
       }
       // N-07: lo instalado ya alcanza la oferta — no se
       // conserva NINGUNA carpeta en disco.
+      // 1.54 · Cura descargador (cadena B): la limpieza
+      // total también pasa por el retiro de la sesión —
+      // con carpetas en disco y la sesión sin retirar,
+      // la limpieza queda para el siguiente refresco.
       await _limpiarOfrecidaRegistrada(oferta.releaseId);
       final raiz = await _raiz();
-      await ActualizacionesRaiz.descartarTodas(raiz);
+      if ((await ActualizacionesRaiz.releasesEnDisco(raiz)).isEmpty ||
+          await puedeDescartar()) {
+        await ActualizacionesRaiz.descartarTodas(raiz);
+      }
       return null;
     }
     if (oferta.estadoRelease == EstadoReleaseRemoto.revocada ||
@@ -417,8 +443,21 @@ class ActualizadorControlador {
     // N-07: con oferta aplicable, las carpetas de las
     // releases superadas se descartan AQUÍ (la fuga de
     // ~130 MB por release queda cerrada).
+    // 1.54 · Cura descargador (cadena B): la purga es
+    // el descarte exacto de la cadena — la carpeta de
+    // la release superada cuya sesión pausada seguía
+    // reanudable desde su notificación —: solo purga
+    // si no hay otras carpetas o si la sesión nativa
+    // ya quedó retirada.
     final raiz = await _raiz();
-    await ActualizacionesRaiz.descartarOtras(raiz, oferta.releaseId);
+    final conservada = ActualizacionesRaiz.almacenEn(raiz, oferta.releaseId);
+    final hayOtras = (await ActualizacionesRaiz.releasesEnDisco(raiz)).any(
+        (n) =>
+            ActualizacionesRaiz.almacenEn(raiz, n).directorio.path !=
+            conservada.directorio.path);
+    if (!hayOtras || await puedeDescartar()) {
+      await ActualizacionesRaiz.descartarOtras(raiz, oferta.releaseId);
+    }
     if (estado == null) {
       // A4A-04: el evento `ofrecida` se registra UNA vez
       // por release (marcador independiente); el estado
@@ -451,6 +490,17 @@ class ActualizadorControlador {
     // activa es una pasada muerta (el proceso murió o la
     // pantalla se fue): queda pausada, con su progreso.
     if (estado.fase == FaseDescarga.descargando) {
+      // 1.54 · Cura descargador (cadena B, sonda previa
+      // — la P-S6-09 de la canónica que a Gestión le
+      // faltaba): «sin operación activa» habla de
+      // Dart; el SERVICIO puede seguir en curso
+      // (huérfano de un proceso muerto o reanudado
+      // desde su notificación). Si la sonda lo ve
+      // vivo, la fase viva manda y NO se degrada: la
+      // pantalla arma su sondeo con ella (H-21).
+      if (await _hibrido.sondaNativaEnCurso()) {
+        return almacen.reconciliar(estado);
+      }
       final pausado = estado.copyWith(fase: FaseDescarga.pausada);
       await almacen.guardarEstado(pausado);
       return almacen.reconciliar(pausado);
@@ -502,6 +552,21 @@ class ActualizadorControlador {
       final pausado = estado.copyWith(fase: FaseDescarga.pausada);
       await almacen.guardarEstado(pausado);
       return almacen.reconciliar(pausado);
+    }
+    // 1.54 · Cura descargador (cadena B, la otra cara
+    // de la sonda): una fase `pausada` con el servicio
+    // EN CURSO es una descarga reanudada desde la
+    // notificación del sistema sin pasar por Dart —
+    // el servicio escribe los bytes en estado.json
+    // pero jamás la fase, así que sin esta promoción
+    // la pantalla pintaría «en pausa» sobre una
+    // descarga que se mueve. La fase viva se persiste
+    // y la pantalla arma su sondeo con ella (H-21).
+    if (estado.fase == FaseDescarga.pausada &&
+        await _hibrido.sondaNativaEnCurso()) {
+      final vivo = estado.copyWith(fase: FaseDescarga.descargando);
+      await almacen.guardarEstado(vivo);
+      return almacen.reconciliar(vivo);
     }
     return almacen.reconciliar(estado);
   }
@@ -771,10 +836,32 @@ class ActualizadorControlador {
     }
     // N-07: la limpieza de releases superadas también al
     // arrancar una descarga con oferta aplicable.
+    // 1.54 · Cura descargador (cadena B): los dos
+    // descartes pasan por el mismo retiro de sesión
+    // que en refrescar() — una sesión huérfana viva
+    // escribiendo en la carpeta vieja mientras la
+    // pasada nueva arranca es la misma cadena. Si la
+    // sesión no se retira dentro de la cota, la pasada
+    // NO arranca (fail-closed, como descartar()): se
+    // devuelve el estado persistido y el siguiente
+    // toque reintenta.
     final raiz = await _raiz();
-    await ActualizacionesRaiz.descartarOtras(raiz, oferta.releaseId);
     var estado = await almacen.leerEstado();
-    if (estado != null && !estado.coincideCon(oferta)) {
+    final porDescartar =
+        estado != null && !estado.coincideCon(oferta);
+    final conservada = ActualizacionesRaiz.almacenEn(raiz, oferta.releaseId);
+    final hayOtras = (await ActualizacionesRaiz.releasesEnDisco(raiz)).any(
+        (n) =>
+            ActualizacionesRaiz.almacenEn(raiz, n).directorio.path !=
+            conservada.directorio.path);
+    if ((hayOtras || porDescartar) &&
+        !await _hibrido.asegurarSinSesionNativa()) {
+      return estado;
+    }
+    if (hayOtras) {
+      await ActualizacionesRaiz.descartarOtras(raiz, oferta.releaseId);
+    }
+    if (porDescartar) {
       await almacen.descartar();
       estado = null;
     }

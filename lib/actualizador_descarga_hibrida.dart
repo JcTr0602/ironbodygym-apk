@@ -91,6 +91,7 @@ class DescargadorHibrido {
     this.sondaWifi,
     this.intervaloSondeo = const Duration(milliseconds: 400),
     this.corteSinProgreso = const Duration(seconds: 90),
+    this.ventanaSello = const Duration(seconds: 10),
     bool Function()? esAndroid,
   }) : _esAndroid = esAndroid ?? (() => Platform.isAndroid);
 
@@ -104,6 +105,29 @@ class DescargadorHibrido {
   /// Sin progreso en el puente durante este tiempo, la
   /// vía nativa se da por muerta y la pasada delega.
   final Duration corteSinProgreso;
+
+  /// 1.54 · Cura descargador (cadena A del diagnóstico
+  /// de la 0.7.3 de GymCuba, paridad): la ventana del
+  /// SELLO DE SESIÓN. `iniciar` devuelve true antes de
+  /// que el servicio estampe la sesión nueva, así que
+  /// un desenlace que FABRICA el estado del tramo
+  /// (`completa`, `pausada`, `cancelada`) leído antes
+  /// del primer `en_curso` de ESTA pasada es el
+  /// terminal RANCIO de una sesión anterior del mismo
+  /// proceso — la pasada lo ignora y sigue sondeando;
+  /// solo si el servicio no estampa su `en_curso`
+  /// dentro de esta ventana, la pasada falla con
+  /// error visible (`nativa_sin_sello`), jamás con un
+  /// desenlace falso. El sello NO cubre `error` ni los
+  /// resultados desconocidos: su semántica quedó
+  /// adjudicada en la 1.47/1.51 (G147-03: las clases
+  /// del nativo desenlazan o delegan; HB-07: lo
+  /// desconocido se sondea bajo el corte sin
+  /// progreso) y un error no quema el tramo — la
+  /// cadena A que el diagnóstico caza es la del
+  /// `completa` que daba la pasada por hecha con el
+  /// parcial a medias.
+  final Duration ventanaSello;
   final bool Function() _esAndroid;
 
   bool _nativaEnCurso = false;
@@ -161,6 +185,58 @@ class DescargadorHibrido {
           resultado == 'cancelada') {
         return true;
       }
+      if (reloj.elapsed > cota) return false;
+      await Future<void>.delayed(intervaloSondeo);
+    }
+  }
+
+  /// 1.54 · Cura descargador (cadena B): el resultado
+  /// vivo de la sesión nativa, en crudo (null si el
+  /// canal no contesta: sin canal no hay sesión).
+  Future<String?> resultadoSesionNativa() async {
+    final info = await puente.estado();
+    if (info == null) return null;
+    return info['resultado']?.toString() ?? 'inactiva';
+  }
+
+  /// 1.54 · Cura descargador (cadena B): ¿el servicio
+  /// nativo está descargando AHORA? La sonda que
+  /// `refrescar()` del controlador consulta antes de
+  /// reconciliar una fase `descargando`/`pausada`: una
+  /// sesión huérfana (el proceso murió y el servicio
+  /// siguió) o reanudada desde la notificación del
+  /// sistema no pasa por ninguna pasada de Dart, y sin
+  /// esta sonda la reconciliación la pintaba muerta.
+  Future<bool> sondaNativaEnCurso() async =>
+      await resultadoSesionNativa() == 'en_curso';
+
+  /// 1.54 · Cura descargador (cadena B): retira la
+  /// sesión nativa VIVA o REANUDABLE antes de que el
+  /// controlador descarte una carpeta. Mientras el
+  /// servicio pueda escribir en ella — o su
+  /// notificación con «Reanudar» pueda relanzarlo
+  /// sobre ella — borrarla deja una descarga sin
+  /// supervisión capaz de resucitar la carpeta sin
+  /// estado (la cadena B del diagnóstico). La parada
+  /// de una sesión en curso aterriza en `pausada` con
+  /// el servicio ya detenido y su notificación
+  /// publicada: la cancelación sobre ESA pausada es
+  /// la que retira la notificación y los parámetros
+  /// guardados (la sesión queda `cancelada`). True
+  /// solo cuando ya no queda sesión que pueda
+  /// resucitar nada; false si la cota vence con la
+  /// sesión aún viva (fail-closed: no se borra).
+  Future<bool> asegurarSinSesionNativa({
+    Duration cota = const Duration(seconds: 8),
+  }) async {
+    final reloj = Stopwatch()..start();
+    while (true) {
+      final resultado = await resultadoSesionNativa();
+      if (resultado == null) return true;
+      if (resultado != 'en_curso' && resultado != 'pausada') {
+        return true;
+      }
+      await puente.cancelar();
       if (reloj.elapsed > cota) return false;
       await Future<void>.delayed(intervaloSondeo);
     }
@@ -344,6 +420,23 @@ class DescargadorHibrido {
     }
     _nativaEnCurso = true;
     try {
+      // 1.54 · Cura descargador (cadena A): el sello de
+      // la sesión. Hasta ver el primer `en_curso` de
+      // ESTA pasada, ningún desenlace que fabrique el
+      // estado del tramo (`completa`/`pausada`/
+      // `cancelada`) se acepta: el estado nativo es un
+      // objeto global del proceso y `iniciar` contestó
+      // antes de que el servicio procesara el intent,
+      // así que uno leído en esa ventana es el de una
+      // sesión ANTERIOR (en Gestión, una pasada previa
+      // del propio actualizador en el mismo proceso).
+      // Aceptar el `completa` rancio daba la pasada
+      // por hecha con el parcial a medias: la
+      // verificación quemaba el parche y condenaba a
+      // la vía completa. `error` y lo desconocido
+      // quedan fuera del sello (ver ventanaSello).
+      var sellada = false;
+      final relojSello = Stopwatch()..start();
       var ultimoBytes = bytesDe(vigente);
       // A4A-32: el corte sin progreso se mide con un
       // Stopwatch que se reinicia en cada avance de
@@ -389,6 +482,51 @@ class DescargadorHibrido {
           return null;
         }
         final resultado = info['resultado']?.toString() ?? 'inactiva';
+        if (resultado == 'en_curso') sellada = true;
+        if (!sellada &&
+            (resultado == 'completa' ||
+                resultado == 'pausada' ||
+                resultado == 'cancelada')) {
+          if (_abortoPorVigilante) {
+            // La parada la ordenó el vigilante: su
+            // desenlace (pausada/cancelada) sí es de
+            // ESTA pasada — el sello queda puesto y el
+            // desenlace se procesa como siempre.
+            sellada = true;
+          } else if (relojSello.elapsed > ventanaSello) {
+            // El servicio nunca estampó su sesión: la
+            // pasada falla con error VISIBLE, jamás con
+            // el desenlace rancio. Se pide la parada y
+            // se espera la real (G147-04) antes de
+            // persistir nada sobre sus archivos.
+            await puente.cancelar();
+            if (!await esperarParadaNativa()) {
+              return ResultadoDescarga(
+                descargados: ultimoBytes,
+                error: ClaseErrorDescarga.timeoutInactividad,
+                detalle: 'nativa_sin_parada',
+              );
+            }
+            final enDiscoS = await almacen.leerEstado() ?? vigente;
+            final finS = enDiscoS.copyWith(
+              fase: FaseDescarga.error,
+              intentos: enDiscoS.intentos + 1,
+              ultimoError: 'timeoutInactividad:nativa_sin_sello',
+              limpiarMotivoPausa: true,
+            );
+            await _persistir(almacen, finS);
+            return ResultadoDescarga(
+              descargados: bytesDe(enDiscoS),
+              error: ClaseErrorDescarga.timeoutInactividad,
+              detalle: 'nativa_sin_sello',
+            );
+          } else {
+            // Lectura pre-sello: se ignora ENTERA (ni su
+            // desenlace ni sus bytes alimentan el
+            // progreso) y se sigue sondeando.
+            continue;
+          }
+        }
         final bytesInfo = info['bytes'];
         final bytes = bytesInfo is num ? bytesInfo.toInt() : ultimoBytes;
         // PORTE ACT HB-06: avance = superar el máximo

@@ -107,6 +107,26 @@ class ActualizadorNativo(private val activity: Activity) {
                     "descargaNativaCancelar" -> {
                         EstadoDescargaNativa.cancelacionPedida =
                             true
+                        // 1.54 · Cura descargador (cadena
+                        // B): con la sesión PAUSADA el
+                        // servicio ya se detuvo y nadie
+                        // consumiría la bandera — lo vivo
+                        // es la notificación con
+                        // «Reanudar» y los parámetros en
+                        // preferencias. Cancelar la retira
+                        // de verdad y cierra la sesión,
+                        // para que el descarte que Dart
+                        // haga a continuación no deje una
+                        // descarga capaz de resucitar
+                        // sola sobre la carpeta borrada.
+                        if (EstadoDescargaNativa.resultado ==
+                            EstadoDescargaNativa.PAUSADA
+                        ) {
+                            DescargadorServicio
+                                .retirarSesionPausada(activity)
+                            EstadoDescargaNativa.resultado =
+                                EstadoDescargaNativa.CANCELADA
+                        }
                         result.success(true)
                     }
                     // DELTA (1.3): la vía ligera.
