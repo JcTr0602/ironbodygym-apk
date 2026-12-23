@@ -141,19 +141,23 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
     await _pumps(tester);
 
-    final atasco = find.textContaining('quedó atascada al bajar');
+    // 1.54 Diferencial (a) P-08: fuera la jerga («quedó
+    // atascada al bajar»): el texto dice qué no se pudo
+    // actualizar, en llano.
+    final atasco =
+        find.textContaining('No se pudieron actualizar los datos de');
     await tester.scrollUntilVisible(atasco, 120,
         scrollable: find.byType(Scrollable).first);
     await _pumps(tester, 4);
     expect(atasco, findsOneWidget,
         reason: 'la tarjeta de la bajada atascada existe '
             'fuera del pliegue cerrado');
-    final dyAtasco = tester.getTopLeft(atasco).dy;
-    final dyPliegue =
-        tester.getTopLeft(find.text('Resumen y detalle')).dy;
-    expect(dyAtasco, lessThan(dyPliegue),
-        reason: 'está al primer nivel, ANTES del control '
-            'del pliegue — no dentro de él');
+    // 1.54 Diferencial (a) P-02: el pliegue «Resumen y
+    // detalle» se retiró: la tarjeta está al primer nivel
+    // porque ya no hay pliegue que la esconda.
+    expect(find.text('Resumen y detalle'), findsNothing,
+        reason: 'sin pliegue: todo lo accionable va al '
+            'primer nivel');
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });
@@ -188,12 +192,11 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     await _pumps(tester, 4);
     expect(banda, findsWidgets);
-    final dyBanda = tester.getTopLeft(banda.first).dy;
-    final dyPliegue =
-        tester.getTopLeft(find.text('Resumen y detalle')).dy;
-    expect(dyBanda, lessThan(dyPliegue),
-        reason: 'la banda del error de corrida está al '
-            'primer nivel, no tras el pliegue cerrado');
+    // 1.54 Diferencial (a) P-02: sin pliegue, la banda
+    // del error de corrida es de primer nivel por
+    // construcción.
+    expect(find.text('Resumen y detalle'), findsNothing,
+        reason: 'la banda no vive tras ningún pliegue');
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });

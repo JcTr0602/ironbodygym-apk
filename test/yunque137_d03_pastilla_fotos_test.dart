@@ -222,7 +222,9 @@ void main() {
     await _pumps(tester);
     expect(find.text('Sin verificar'), findsNothing,
         reason: 'tras el reintento el estado ya se pudo leer');
-    expect(find.textContaining('1 pendientes'), findsOneWidget,
+    // 1.54 Diferencial (a) P-05: la pastilla sin ceros
+    // dice «1 por subir».
+    expect(find.textContaining('1 por subir'), findsOneWidget,
         reason: 'la foto del entrenador aparece contada');
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);

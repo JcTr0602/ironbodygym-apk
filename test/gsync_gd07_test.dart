@@ -215,7 +215,10 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     await _pumps(tester, 4);
     expect(tarjeta, findsOneWidget);
-    expect(find.textContaining('pendientes ·'), findsOneWidget);
+    // 1.54 Diferencial (a) P-05: la pastilla omite el
+    // contador en cero: dice «1 por subir», no
+    // «1 pendientes · 0 subiendo».
+    expect(find.textContaining('por subir'), findsOneWidget);
     expect(find.textContaining('con error'), findsNothing,
         reason: 'la pastilla ya no mezcla las fotos en '
             'error (viven en «Qué falló»)');
