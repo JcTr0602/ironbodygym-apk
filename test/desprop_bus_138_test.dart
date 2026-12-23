@@ -226,13 +226,14 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 400)));
     await jornadaDrenar(tester, vueltas: 6);
 
-    // El héroe dice «Sincronizado» (su título, 24 pt; el
-    // subtítulo del pliegue repite la palabra en pequeño).
+    // 1.54 Diferencial (a) P-01: el héroe compacto pinta su
+    // título en el rol titulo de la casa (18 pt), no a 24; y
+    // el pliegue que repetía la palabra ya no existe (P-02).
     expect(
         find.byWidgetPredicate((w) =>
             w is Text &&
             w.data == 'Sincronizado' &&
-            w.style?.fontSize == 24),
+            w.style?.fontSize == 18),
         findsOneWidget,
         reason: 'la pantalla quedó en estado ok');
     final enTarjeta = find.ancestor(
