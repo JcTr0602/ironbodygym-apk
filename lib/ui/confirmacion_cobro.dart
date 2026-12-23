@@ -997,7 +997,11 @@ class _ConfirmacionOperacionScreenState
                 const SizedBox(height: AppEspacio.xxl),
                 if (widget.accionExtra != null) ...[
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 48),
+                    // 1.54 (H1): el margen de las acciones es el
+                    // token del ticket y del título (xxl=32), no
+                    // un 48 fijo que las dejaba más estrechas.
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: AppEspacio.xxl),
                     child: SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
@@ -1035,7 +1039,9 @@ class _ConfirmacionOperacionScreenState
                 // que va dirigido al número del cliente.
                 if (widget.tarjetaWa != null) ...[
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 48),
+                    // 1.54 (H1): mismo token xxl que el ticket.
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: AppEspacio.xxl),
                     child: SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
