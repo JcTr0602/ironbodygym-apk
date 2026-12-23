@@ -174,15 +174,12 @@ void main() {
       });
       await montar(tester);
       expect(find.text('Todo al día'), findsNothing);
-      // Re-fijado en la reconciliación 1.37 citando CAMPO-G4:
-      // el subtítulo del pliegue «Resumen y detalle» resume su
-      // contenido con el nombre del estado del héroe (diseño
-      // G08-4); CAMPO-G4 quitó los conteos con flechas que lo
-      // acompañaban y el nombre quedó solo, así que «Sin
-      // confirmar» aparece dos veces (héroe y resumen del
-      // pliegue). El héroe sigue sin pintar verde: eso es lo
-      // que este test guarda.
-      expect(find.text('Sin confirmar'), findsNWidgets(2));
+      // 1.54 Diferencial (a) P-02: el pliegue «Resumen y
+      // detalle» que repetía el nombre del estado se retiró:
+      // «Sin confirmar» aparece UNA vez, en el héroe. El
+      // héroe sigue sin pintar verde: eso es lo que este
+      // test guarda (F-3).
+      expect(find.text('Sin confirmar'), findsOneWidget);
       expect(
           find.text('Aún no se ha sincronizado en este teléfono'),
           findsOneWidget);
@@ -198,7 +195,19 @@ void main() {
             'last_sync_ok', isoHabana(ahoraHabana()));
       });
       await montar(tester);
-      expect(find.text('Todo al día'), findsOneWidget);
+      // 1.54 Diferencial (a) P-01 (H-17): con sello
+      // completo pero SIN conexión — el arnés no tiene
+      // red y fotoEstado lo sabe — el héroe ya no pinta
+      // el verde «Sincronizado · Todo al día»: pinta
+      // «Sin conexión» y el subtítulo confirma lo que el
+      // sello sí garantiza (todo lo del teléfono subió).
+      // F-3 se conserva: sin sello no hay verde (caso de
+      // arriba) y con sello tampoco lo hay a ciegas.
+      expect(find.text('Sin conexión'), findsOneWidget);
+      expect(
+          find.textContaining('Todo lo de este teléfono ya subió'),
+          findsOneWidget);
+      expect(find.text('Todo al día'), findsNothing);
       expect(find.text('Sin confirmar'), findsNothing);
     });
   });
