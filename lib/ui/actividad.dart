@@ -104,6 +104,42 @@ String textoBarraPendientesEntrenador({
   return partes.join(' · ');
 }
 
+/// 1.54 (banco 1.53, H2): el motivo que la hoja de detalle de
+/// un movimiento EN COLA debe pintar. Función PURA de nivel
+/// superior para tests: devuelve la explicación de
+/// [explicacionOp] sobre los campos que el ítem estampa al
+/// construirse ('_error_op', '_codigo_error_op',
+/// '_resultado_op'), o null cuando no aplica (el ítem no está
+/// en cola o su estado no es error / necesita_revision /
+/// rechazada). Sin esto, «Ver motivo» abría una hoja sin
+/// ningún motivo aunque la op lo guarda en ops_queue.
+({String motivo, String accion})? motivoDetalleOpCola(Map a) {
+  if (a['_en_cola'] != true) return null;
+  final estado = '${a['_estado_op'] ?? ''}';
+  if (estado != 'error' &&
+      estado != 'necesita_revision' &&
+      estado != 'rechazada') {
+    return null;
+  }
+  final resultado = '${a['_resultado_op'] ?? ''}';
+  // Sin sesión viva (tests, arranque) el rol queda null:
+  // explicacionOp usa entonces su texto neutro.
+  bool? esDueno;
+  try {
+    esDueno = AuthService().isOwner;
+  } catch (_) {
+    esDueno = null;
+  }
+  return explicacionOp(
+    estado: estado,
+    error: '${a['_error_op'] ?? ''}',
+    codigoError: '${a['_codigo_error_op'] ?? ''}',
+    esDueno: esDueno,
+    sinVeredictoServidor:
+        estado == 'necesita_revision' && resultado.trim().isEmpty,
+  );
+}
+
 /// Terra 1.18: teléfono preferido para WhatsApp. `??` solo cae
 /// cuando movil es null, no cuando es '' o espacios; aquí se elige
 /// el primer valor no vacío (movil, si no telefono). Top-level
@@ -2070,6 +2106,12 @@ class _ActividadScreenState extends State<ActividadScreen>
             'cliente_id': cidOp,
             '_en_cola': true,
             '_estado_op': estado,
+            // 1.54 (H2): el motivo guardado de la op, para
+            // que la hoja de detalle («Ver motivo») lo pinte
+            // vía motivoDetalleOpCola sin volver a la BD.
+            '_error_op': '${op['error'] ?? ''}',
+            '_codigo_error_op': '${op['codigo_error'] ?? ''}',
+            '_resultado_op': '${op['resultado_servidor'] ?? ''}',
             // ACT-153 P-11: la identidad de la op para el
             // panel de deslizamiento (Reintentar la llama
             // por su uuid, sin crear otra op).
@@ -3389,6 +3431,8 @@ class _ActividadScreenState extends State<ActividadScreen>
     final telefono = cliId != null ? (_telefonos[cliId] ?? '') : '';
     final waNum = normalizarTelefonoWaMe(telefono);
     final fechaLarga = _fechaHoraLarga('${a['ts'] ?? ''}');
+    // 1.54 (H2): el motivo de la op en cola (null si no aplica).
+    final motivoCola = motivoDetalleOpCola(a);
     if (!mounted) {
       _abriendoDetalle = false;
       return;
@@ -3458,6 +3502,20 @@ class _ActividadScreenState extends State<ActividadScreen>
                   const SizedBox(height: 8),
                   if (fechaLarga.isNotEmpty)
                     Text('Fecha: $fechaLarga', style: AppTexto.cuerpo),
+                  // 1.54 (H2): el motivo REAL de la op en
+                  // cola — «Ver motivo» ya no abre una hoja
+                  // sin motivo.
+                  if (motivoCola != null) ...[
+                    const SizedBox(height: 8),
+                    Text(motivoCola.motivo, style: AppTexto.cuerpo),
+                    if (motivoCola.accion.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(motivoCola.accion,
+                          style: AppTexto.secundario.copyWith(
+                              color:
+                                  AppColores.textoSecundario(context))),
+                    ],
+                  ],
                   const SizedBox(height: 16),
                   Row(
                     children: [
