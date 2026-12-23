@@ -116,6 +116,22 @@ Finder _panel() => find.byKey(const ValueKey('sl8-auxiliares'));
 Finder _enPanel(String fragmento) => find.descendant(
     of: _panel(), matching: find.textContaining(fragmento));
 
+/// 1.54 Diferencial (a) P-02: montaje SIN panel — el
+/// pliegue «Resumen y detalle» y su tarjeta en sencillo se
+/// retiraron; la causa vive una sola vez en la pantalla
+/// (el subtítulo del héroe o la banda), y eso es lo que
+/// estos casos cuentan, en la pantalla entera.
+Future<void> _montarSinPanel(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(420, 800);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await _sesionDueno(tester);
+  await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+  await _pumps(tester);
+  expect(find.text('Resumen y detalle'), findsNothing,
+      reason: 'P-02: fuera el pliegue');
+}
+
 Future<void> _montarYAbrirPanel(WidgetTester tester) async {
   tester.view.physicalSize = const Size(420, 800);
   tester.view.devicePixelRatio = 1.0;
@@ -198,31 +214,23 @@ void main() {
     await db.setMeta(
         'last_sync_error_ts', '2026-11-20T13:56:00.000');
 
-    await _montarYAbrirPanel(tester);
+    await _montarSinPanel(tester);
 
-    // El resumen conserva el ESTADO, sin la causa: la subida
-    // limpia y la pierna que no está al día.
-    expect(_enPanel('No tienes operaciones por subir'), findsOneWidget);
-    expect(_enPanel('Ojo: la sincronización no está al día'),
-        findsOneWidget,
-        reason: 'la línea «Ojo:» dice el estado, una vez');
-    // LA CAUSA, contada: una sola aparición en toda la
-    // pantalla. Antes de la corrección 1.38 eran dos: la
-    // «Ojo:» la repetía entera sobre la banda. En la 1.39
-    // (GD-03) la banda salió del pliegue y, con el héroe
-    // diciendo el error como subtítulo (sin fallidos ni
-    // limbo, como en esta siembra), la banda ni siquiera
-    // se pinta: la causa vive una sola vez, en el héroe.
+    // 1.54 Diferencial (a) P-02: la línea «Ojo:» vivía en
+    // la tarjeta en sencillo del pliegue retirado: ya no
+    // hay superficie que la pinte. El invariante se
+    // conserva y se refuerza: la CAUSA se cuenta en la
+    // pantalla entera y aparece una sola vez (en el
+    // subtítulo del héroe, con esta siembra).
+    expect(find.textContaining('Ojo:', skipOffstage: false),
+        findsNothing,
+        reason: 'sin pliegue no hay línea «Ojo:» que repita');
     expect(find.textContaining('se detuvo al agotar su presupuesto',
             skipOffstage: false),
         findsOneWidget,
         reason: 'la causa se dice una sola vez en la pantalla');
-    expect(_enPanel('se detuvo al agotar su presupuesto'),
-        findsNothing,
-        reason: 'la causa ya no vive dentro del pliegue (GD-03)');
     expect(find.textContaining('· 13:56', skipOffstage: false), findsOneWidget,
         reason: 'ni la hora de la causa se duplica');
-    expect(_enPanel('· 13:56'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });
@@ -238,19 +246,19 @@ void main() {
     await db.setMeta(
         'last_sync_error_ts', '2026-11-20T13:56:00.000');
 
-    await _montarYAbrirPanel(tester);
+    await _montarSinPanel(tester);
 
-    expect(_enPanel('Ojo: la descarga no está al día'), findsOneWidget);
-    // 1.39 (GD-03): la causa compuesta vive una sola vez
-    // en la pantalla — en el subtítulo del héroe con esta
-    // siembra — y ya no dentro del pliegue.
+    // 1.54 Diferencial (a) P-02: sin la línea «Ojo:» del
+    // sencillo, la causa compuesta vive una sola vez en
+    // la pantalla — en el subtítulo del héroe con esta
+    // siembra.
+    expect(find.textContaining('Ojo:', skipOffstage: false),
+        findsNothing);
     expect(find.textContaining('no se pudo completar',
             skipOffstage: false),
         findsOneWidget,
         reason: 'la causa compuesta de la bajada se dice '
             'una sola vez en la pantalla');
-    expect(_enPanel('no se pudo completar'), findsNothing,
-        reason: 'la causa ya no vive dentro del pliegue (GD-03)');
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });
@@ -258,13 +266,20 @@ void main() {
   testWidgets(
       'sin causa: ninguna superficie del panel inventa una '
       'línea «Ojo:» ni una banda con causa', (tester) async {
-    await _montarYAbrirPanel(tester);
+    await _montarSinPanel(tester);
 
-    expect(_enPanel('No tienes operaciones por subir'), findsOneWidget);
-    expect(_enPanel('Ojo:'), findsNothing,
+    // 1.54 Diferencial (a) P-02: el conteo ya no es «del
+    // panel» (no hay panel): ninguna superficie de la
+    // pantalla inventa una línea «Ojo:» ni una causa.
+    expect(find.textContaining('Ojo:', skipOffstage: false),
+        findsNothing,
         reason: 'sin error vigente no hay línea «Ojo:»');
-    expect(_enPanel('no se pudo completar'), findsNothing);
-    expect(_enPanel('se detuvo al agotar su presupuesto'), findsNothing);
+    expect(find.textContaining('no se pudo completar',
+            skipOffstage: false),
+        findsNothing);
+    expect(find.textContaining('se detuvo al agotar su presupuesto',
+            skipOffstage: false),
+        findsNothing);
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });
