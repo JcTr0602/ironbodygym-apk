@@ -144,6 +144,36 @@ String _ts(int hora, int minuto) =>
     '2026-12-21T${hora.toString().padLeft(2, '0')}:'
     '${minuto.toString().padLeft(2, '0')}:00.000-04:00';
 
+/// 1.54 Diferencial (c) semilla relativa: instante de HOY
+/// (el día de la corrida) hace [minutosAtras] minutos, con
+/// el offset real de ese instante. La semilla fija
+/// 2026-12-21 de _ts dejó de ser «hoy» al día siguiente y
+/// el conteo «(H hoy)» de P-06 caía a cero: lo que el test
+/// verifica (plegado, despliegue, separador «Hoy») no
+/// cambia; cambia solo la fecha de la semilla.
+String _tsRel(int minutosAtras) {
+  final t = DateTime.now().subtract(Duration(minutes: minutosAtras));
+  String d2(int n) => n.toString().padLeft(2, '0');
+  final off = t.timeZoneOffset;
+  final signo = off.isNegative ? '-' : '+';
+  final offTxt =
+      '$signo${d2(off.inMinutes.abs() ~/ 60)}:${d2(off.inMinutes.abs() % 60)}';
+  return '${t.year}-${d2(t.month)}-${d2(t.day)}T${d2(t.hour)}:'
+      '${d2(t.minute)}:${d2(t.second)}.000$offTxt';
+}
+
+/// 1.54 Diferencial (c): instante futuro en UTC con offset
+/// explícito (+00:00). El futuro ingenuo de DateTime.now()
+/// (sin zona) lo lee SQLite como UTC y, en hora de La
+/// Habana, quedaba 5 h en el PASADO: la op nunca contaba
+/// como retenida. Lo verificado no cambia.
+String _futuroUtc(int minutos) {
+  final t = DateTime.now().toUtc().add(Duration(minutes: minutos));
+  String d2(int n) => n.toString().padLeft(2, '0');
+  return '${t.year}-${d2(t.month)}-${d2(t.day)}T${d2(t.hour)}:'
+      '${d2(t.minute)}:${d2(t.second)}.000+00:00';
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -547,15 +577,18 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.runAsync(() async {
+        // 1.54 Diferencial (c): semilla relativa a hoy
+        // (_tsRel): ambas aplicadas son de hoy a cualquier
+        // fecha de corrida.
         await _op(
             uuid: 'op-subida-vieja',
             tipo: 'inscribir',
             estado: 'aplicada',
-            ts: _ts(7, 0));
+            ts: _tsRel(10));
         await _op(
             uuid: 'op-subida-nueva',
             estado: 'aplicada',
-            ts: _ts(7, 5));
+            ts: _tsRel(5));
       });
       await _sesionDueno(tester);
       await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
@@ -613,9 +646,10 @@ void main() {
     testWidgets(
         'las retenidas viven como franja dentro de «Por '
         'subir», no como botón suelto', (tester) async {
-      final futuro = DateTime.now()
-          .add(const Duration(minutes: 5))
-          .toIso8601String();
+      // 1.54 Diferencial (c): futuro en UTC con offset
+      // explícito (_futuroUtc): el ingenuo sin zona se
+      // leía como pasado en hora de La Habana.
+      final futuro = _futuroUtc(5);
       await tester.runAsync(() async {
         await _op(
             uuid: 'op-retenida-1',
