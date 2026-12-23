@@ -16,6 +16,18 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.54.0', [
+    'La sincronización se lee más fácil y dice la verdad: sin conexión se lee «Sin conexión», no un verde falso',
+    'Lo que requiere atención sale primero en la cola, con el dinero delante, y todo lo reintentable se puede reintentar de una vez',
+    'Las fotos por subir se ven sin desplegar nada y la pastilla de la cola ya no enseña ceros',
+    'Lo ya subido queda recogido en su propio apartado, fuera de la lista de pendientes',
+    'La barra de pendientes ya no cuenta un cobro rechazado como «esperando conexión»: lo rechazado tiene su propia parte',
+    '«Ver motivo» ahora sí enseña el motivo que quedó guardado en la operación',
+    'Si una descarga se pausa por estar solo en Wi-Fi, la pantalla lo dice («Esperando Wi-Fi») y al apagar el interruptor la descarga sigue sin salir de la pantalla',
+    'Las descargas de actualizaciones ya no se pierden por una sesión vieja: lo bajado se conserva, y cancelar una descarga en pausa la cierra de verdad',
+    'Los botones de la confirmación de cobro quedan alineados con el recibo',
+    '«Mostrador» ya no se parte en dos líneas en la barra inferior',
+  ]),
   Novedad('1.53.0', [
     'Actividad se lee de un vistazo: cada movimiento muestra su importe y su método en la propia fila, el «pagado hasta» de cada mensualidad se ve sin abrir el detalle y las acciones de una fila salen al deslizarla',
     'La cabecera de cada día en Actividad desglosa cuánto entró en efectivo y cuánto por transferencia, y la hoja Resumen viene reordenada y completa',
