@@ -31,6 +31,7 @@ import 'package:flutter/services.dart';
 import '../actualizacion_app.dart';
 import '../actualizacion_textos.dart';
 import '../actualizador_controlador.dart';
+import '../actualizador_descarga.dart';
 import '../actualizador_estado.dart';
 import '../actualizador_fuente.dart';
 import '../actualizador_telemetria.dart';
@@ -83,6 +84,18 @@ Future<({ActualizadorControlador controlador, OfertaActualizacion? oferta})>
 /// su vuelo único F1F-04; lo que se apilaba era la
 /// ruta al completar ambos el mismo futuro).
 bool _abriendoActualizarApp = false;
+
+/// 1.54 (banco 1.53, H3): el texto que la pausa por Wi-Fi
+/// pinta bajo el héroe — la causa de la pausa, en llano.
+const textoPausaPorWifi =
+    'Esperando Wi-Fi — la descarga sigue sola cuando te '
+    'conectes a una red Wi-Fi.';
+
+/// 1.54 (H3): ¿la pausa persistida es la de Wi-Fi? Función
+/// PURA para tests: la pantalla nunca leía estado.motivoPausa
+/// y la pausa nacía muda, sin decir por qué.
+bool pausaPorWifi(EstadoDescarga? e) =>
+    e?.motivoPausa == MotivoPausaDescarga.wifi.name;
 
 Future<void> abrirActualizarApp(
   BuildContext context, {
@@ -1295,6 +1308,18 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             ),
             const SizedBox(height: AppEspacio.md),
           ],
+          // 1.54 (H3): la pausa por Wi-Fi dice su causa bajo
+          // el héroe — antes la tarjeta quedaba «en pausa»
+          // sin decir por qué.
+          if (pausaPorWifi(estado))
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Text(
+                textoPausaPorWifi,
+                style: AppTexto.cuerpo.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ),
           if (estado?.ultimoError == MarcaCaida.wifi)
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -1327,7 +1352,18 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             value: _wifiOnly,
             onChanged: _trabajando
                 ? null
-                : (v) => setState(() => _wifiOnly = v),
+                : (v) {
+                    setState(() => _wifiOnly = v);
+                    // 1.54 (H3): apagar el interruptor con la
+                    // descarga pausada POR WI-FI la reanuda en
+                    // la misma pantalla — antes había que
+                    // salir y volver a entrar.
+                    if (v == false &&
+                        fase == FaseDescarga.pausada &&
+                        pausaPorWifi(estado)) {
+                      unawaited(_descargar());
+                    }
+                  },
           ),
           const SizedBox(height: AppEspacio.md),
           // DELTA (§3): UN botón primario — el ligero con
