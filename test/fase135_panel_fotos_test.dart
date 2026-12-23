@@ -118,17 +118,9 @@ Future<void> _arrastrarHasta(WidgetTester tester, Finder buscado) async {
   }
 }
 
-/// Abrir el pliegue «Resumen y detalle» de la Cola: la
-/// tarjeta en sencillo (SP-04/GD-07) vive dentro y con
-/// el pliegue cerrado ni se construye (A10-03·e).
-Future<void> _abrirResumen(WidgetTester tester) async {
-  final cab = find.text('Resumen y detalle');
-  await _arrastrarHasta(tester, cab);
-  await tester.ensureVisible(cab);
-  await tester.pump();
-  await tester.tap(cab);
-  await _pumps(tester);
-}
+// 1.54 Diferencial (a) P-02: el ayudante _abrirResumen se
+// retiró con el pliegue «Resumen y detalle» — ya no hay
+// pliegue que abrir en la Cola.
 
 Future<void> _insertarFoto(
   Database db, {
@@ -326,28 +318,29 @@ void main() {
       await _sesionDueno(tester);
       await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
       await _pumps(tester);
-      // La tarjeta en sencillo vive tras el pliegue
-      // «Resumen y detalle» (A10-03·e: cerrado no se
-      // construye): se abre antes de buscar sus líneas.
-      await _abrirResumen(tester);
-      // SP-04: el resumen no declara vacío total.
-      // (Fusión 1.39: la frase viva dice «1 foto por
-      // subir» — plural real de H-B4 en la base —; la
-      // expectativa con «foto(s)» era anterior a ese
-      // cambio de redacción y por eso este test era un
-      // rojo heredado idéntico en la base.)
-      expect(find.textContaining('foto por subir'), findsOneWidget);
-      expect(find.textContaining('Además, 1 foto por subir'),
-          findsOneWidget,
-          reason: 'una foto con dos variantes cuenta UNA');
-      // SP-06/SP-05: la pastilla de Fotos cuenta 1 pendiente.
-      await _arrastrarHasta(tester, find.text('1 pendientes · 0 subiendo'));
-      expect(find.text('1 pendientes · 0 subiendo'), findsOneWidget);
-      // CAMPO-9: expandir Fotos enseña UNA fila, la foto
-      // identificada por su cliente.
-      await _tocarFilaFotos(tester);
+      // 1.54 Diferencial (a) P-02: el pliegue «Resumen y
+      // detalle» y su tarjeta en sencillo se retiraron.
+      // SP-04 vive ahora en el héroe (P-06): con 0 ops y
+      // fotos por subir, el héroe distingue «solo faltan
+      // fotos» y nombra la foto — no declara vacío total.
+      expect(find.text('Resumen y detalle'), findsNothing);
+      expect(find.text('1 foto por subir'), findsOneWidget,
+          reason: 'una foto con dos variantes cuenta UNA '
+              'en el héroe (P-06)');
+      // SP-06/SP-05 + P-05 (1.54): la pastilla omite el
+      // contador en cero: «1 por subir».
+      await _arrastrarHasta(tester, find.text('1 por subir'));
+      expect(find.text('1 por subir'), findsOneWidget);
+      // CAMPO-9 + P-05 (1.54): con 1–3 fotos las filas se
+      // pintan DIRECTAS, sin pliegue ni toque: la fila es
+      // la foto de su cliente, sin expandir nada.
+      await _arrastrarHasta(
+          tester, find.text('Foto de Claudia Prueba'));
       expect(find.text('Foto de Claudia Prueba'), findsOneWidget);
-      expect(find.textContaining('2 versiones'), findsOneWidget);
+      // 1.54 Diferencial (a) P-08: el «N versiones» salió
+      // de la fila principal (detalle técnico); las
+      // versiones se miran con el botón «Ver versiones».
+      expect(find.text('Ver versiones'), findsOneWidget);
       await tester.pump(const Duration(seconds: 31));
     });
 
@@ -383,23 +376,35 @@ void main() {
       // «Qué falló». (La expectativa vieja — «1 con
       // error» en la pastilla — quedó superada por
       // GD-07: no se resucita el conteo.)
-      await _arrastrarHasta(tester, find.text('1 pendientes · 0 subiendo'));
-      expect(find.text('1 pendientes · 0 subiendo'), findsOneWidget);
+      // 1.54 Diferencial (a) P-05: pastilla sin ceros.
+      await _arrastrarHasta(tester, find.text('1 por subir'));
+      expect(find.text('1 por subir'), findsOneWidget);
       expect(find.textContaining('con error'), findsNothing,
           reason: 'la pastilla ya no mezcla las fotos en '
               'error: viven en «Qué falló» (GD-07)');
-      await _abrirResumen(tester);
-      expect(find.textContaining('1 foto falló'), findsOneWidget,
-          reason: 'el fallo se nombra una sola vez: en la '
-              'línea que manda a «Qué falló»');
+      // 1.54 Diferencial (a) P-02+P-03: la línea en
+      // sencillo que nombraba el fallo vivía en el pliegue
+      // retirado; el fallo se nombra ahora en la sección
+      // «Requiere atención», en su subcabecera de cubeta.
+      expect(find.text('Fotos · 1'), findsOneWidget,
+          reason: 'el fallo se nombra en «Requiere '
+              'atención», en la cubeta de fotos');
       // La foto en error se lista en «Qué falló», su
       // único sitio tras GD-07 (la tarjeta de Fotos sigue
       // plegada: su fila aún no existe).
+      // 1.54 Diferencial (a) P-05: la original pendiente
+      // pinta su fila DIRECTA en la tarjeta de Fotos, con
+      // el mismo título de cliente: hay dos filas con ese
+      // nombre (la pendiente en la tarjeta y la fallida en
+      // «Requiere atención»). La que decide es la del
+      // error: se discrimina por su frase traducida, que
+      // solo ella lleva (SP-08, justo debajo).
       final filaError = find.textContaining('Foto de Error Prueba');
       await _arrastrarHasta(tester, filaError);
-      expect(filaError, findsOneWidget,
-          reason: 'la foto en error se lista en «Qué '
-              'falló», no en la tarjeta de Fotos');
+      expect(filaError, findsNWidgets(2),
+          reason: 'una fila por variante viva: la pendiente '
+              'en la tarjeta (P-05) y la fallida en '
+              '«Requiere atención»');
       // SP-08: la fila de «Qué falló» traduce el error;
       // el crudo no aparece.
       expect(find.text('La conexión falló al subirla'), findsOneWidget);
