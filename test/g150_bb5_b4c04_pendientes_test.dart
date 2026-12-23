@@ -11,7 +11,12 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('cola: etiqueta Pendientes a una línea en el panel', () {
     final s = File('lib/ui/cola.dart').readAsStringSync();
-    expect(s.contains("'Pendientes', esperando"), isTrue);
+    // 1.54 Diferencial (a) P-02: el panel de 4 contadores se
+    // retiró entero («fuera el panel de contadores»): ni su
+    // etiqueta «Pendientes» ni el método que lo pintaba viven
+    // ya en la fuente.
+    expect(s.contains("'Pendientes', esperando"), isFalse);
+    expect(s.contains('_panelDesenlacesCola'), isFalse);
     expect(s.contains("'Esperando conexión', esperando"), isFalse);
   });
 }

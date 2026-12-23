@@ -12,7 +12,9 @@ void main() {
   test('cola/detalle: vacíos con siguiente paso', () {
     final s = File('lib/ui/cola.dart').readAsStringSync();
     expect(s.contains("textoAccion: 'Sincronizar ahora'"), isTrue);
-    expect(s.contains('Todo está en «Qué falló»'), isTrue);
+    // 1.54 Diferencial (a) P-03: el vacío nombra la sección
+    // nueva, «Requiere atención».
+    expect(s.contains('Todo está en «Requiere atención»'), isTrue);
     expect(s.contains("ValueKey('detalle-sync-vacio-recargar')"), isTrue);
     expect(s.contains("_placeholder(tipo: 'tablas bajadas')"), isTrue);
   });
