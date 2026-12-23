@@ -229,9 +229,12 @@ void main() {
     expect(find.text('Inscripción'), findsNWidgets(5),
         reason: 'las 5 inscripciones pendientes tienen su fila '
             'aunque la ventana de recientes las expulsó');
-    expect(find.text('Operaciones recientes · 30'), findsOneWidget,
+    // 1.54 Diferencial (a) P-06: el historial de terminales
+    // vive en la tarjeta plegada «Ya subidas · N» (fuera el
+    // muro de recientes abierto): conserva su ventana de 30.
+    expect(find.text('Ya subidas · 30'), findsOneWidget,
         reason: 'recientes conserva su ventana, ya como historial '
-            'de terminales');
+            'de terminales en «Ya subidas»');
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });
@@ -281,8 +284,11 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
     await _pumps(tester);
 
+    // 1.54 Diferencial (a) P-06: el historial se ancla en
+    // «Ya subidas · 1» (la tarjeta plegada que sustituye a
+    // «Operaciones recientes»).
     await tester.scrollUntilVisible(
-        find.text('Operaciones recientes · 1'), 120,
+        find.text('Ya subidas · 1'), 120,
         scrollable: find.byType(Scrollable).first);
     await _pumps(tester, 4);
     expect(find.text('Por subir · 1'), findsOneWidget,
@@ -293,7 +299,7 @@ void main() {
     expect(
         tester.getTopLeft(find.text('Fotos')).dy,
         lessThan(
-            tester.getTopLeft(find.text('Operaciones recientes · 1')).dy),
+            tester.getTopLeft(find.text('Ya subidas · 1')).dy),
         reason: 'la tarjeta de fotos ya no va tras todo el '
             'historial: vive en «Por subir», antes de recientes');
     await tester.pumpWidget(const SizedBox());
@@ -335,7 +341,9 @@ void main() {
         reason: 'la sección cuenta las dos vivas del teléfono');
     expect(find.text('Pago mensual'), findsOneWidget,
         reason: 'su pago pendiente tiene fila propia');
-    expect(find.text('De otro actor en este teléfono · 1'),
+    // 1.54 Diferencial (a) P-08: «actor» era jerga interna;
+    // el grupo se rotula «De otro usuario en este teléfono».
+    expect(find.text('De otro usuario en este teléfono · 1'),
         findsOneWidget,
         reason: 'el grupo rotulado existe');
     expect(find.text('Inscripción'), findsOneWidget,
