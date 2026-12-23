@@ -77,6 +77,33 @@ String sinTildes(String s) {
   return buf.toString();
 }
 
+/// 1.54 (banco 1.53, H4): texto de la barra de pendientes del
+/// entrenador. Función PURA de nivel superior para tests: cada
+/// estado se nombra con su conteo y las partes se unen con
+/// ' · ' en orden fijo (esperando · error · a revisar ·
+/// rechazadas). Antes la partición no contaba 'rechazada' y
+/// esa op terminal caía en «esperando conexión», que nunca
+/// subirá.
+String textoBarraPendientesEntrenador({
+  required int esperando,
+  required int error,
+  required int revision,
+  required int rechazadas,
+}) {
+  final partes = <String>[
+    if (esperando > 0)
+      esperando == 1
+          ? '1 esperando conexión'
+          : '$esperando esperando conexión',
+    if (error > 0) error == 1 ? '1 en error' : '$error en error',
+    if (revision > 0)
+      revision == 1 ? '1 a revisar' : '$revision a revisar',
+    if (rechazadas > 0)
+      rechazadas == 1 ? '1 rechazada' : '$rechazadas rechazadas',
+  ];
+  return partes.join(' · ');
+}
+
 /// Terra 1.18: teléfono preferido para WhatsApp. `??` solo cae
 /// cuando movil es null, no cuando es '' o espacios; aquí se elige
 /// el primer valor no vacío (movil, si no telefono). Top-level
@@ -4950,17 +4977,18 @@ class _ActividadScreenState extends State<ActividadScreen>
     final nRevision = enCola
         .where((a) => '${a['_estado_op'] ?? ''}' == 'necesita_revision')
         .length;
-    final nEsperando = n - nError - nRevision;
-    final partes = <String>[
-      if (nEsperando > 0)
-        nEsperando == 1
-            ? '1 esperando conexión'
-            : '$nEsperando esperando conexión',
-      if (nError > 0) nError == 1 ? '1 en error' : '$nError en error',
-      if (nRevision > 0)
-        nRevision == 1 ? '1 a revisar' : '$nRevision a revisar',
-    ];
-    final textoBarra = partes.join(' · ');
+    // 1.54 (H4): las rechazadas cuentan en su propia parte;
+    // sin esto caían en «esperando conexión».
+    final nRechazadas = enCola
+        .where((a) => '${a['_estado_op'] ?? ''}' == 'rechazada')
+        .length;
+    final nEsperando = n - nError - nRevision - nRechazadas;
+    final textoBarra = textoBarraPendientesEntrenador(
+      esperando: nEsperando,
+      error: nError,
+      revision: nRevision,
+      rechazadas: nRechazadas,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 4, AppEspacio.lg, 4),
       child: Tarjeta(
