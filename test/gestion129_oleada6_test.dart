@@ -291,13 +291,15 @@ void main() {
       // la tarjeta de Fotos queda bajo el pliegue de la
       // lista perezosa: se baja hasta ella antes de contar
       // (la garantía — solo cuenta lo visible — no cambia).
+      // 1.54 Diferencial (a) P-05: la pastilla omite los
+      // contadores en cero: «1 por subir», sin «· 0 subiendo».
       await tester.scrollUntilVisible(
-        find.text('1 pendientes · 0 subiendo'),
+        find.text('1 por subir'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       await _pumps(tester);
-      expect(find.text('1 pendientes · 0 subiendo'),
+      expect(find.text('1 por subir'),
           findsOneWidget);
       await _drenarBanner(tester);
     });
@@ -315,13 +317,14 @@ void main() {
       await _pumps(tester);
       // 1.30 (D2, UI130-07): mismo motivo que en el caso
       // del entrenador — la tarjeta de Fotos nace al bajar.
+      // 1.54 Diferencial (a) P-05: pastilla sin ceros.
       await tester.scrollUntilVisible(
-        find.text('4 pendientes · 0 subiendo'),
+        find.text('4 por subir'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       await _pumps(tester);
-      expect(find.text('4 pendientes · 0 subiendo'),
+      expect(find.text('4 por subir'),
           findsOneWidget);
       await _drenarBanner(tester);
     });
@@ -439,20 +442,20 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: ColaScreen()));
       await _pumps(tester);
-      // La tarjeta en sencillo (con el desglose FA-06)
-      // vive tras el pliegue «Resumen y detalle»
-      // (A10-03·e: cerrado no se construye): se abre
-      // antes de buscar la cifra.
-      final cabResumen = find.text('Resumen y detalle');
-      await tester.ensureVisible(cabResumen);
-      await tester.pump();
-      await tester.tap(cabResumen);
-      await _pumps(tester);
+      // 1.54 Diferencial (a) P-02: el pliegue «Resumen y
+      // detalle» y su tarjeta en sencillo (con el desglose
+      // FA-06) se retiraron: el total global vive ahora en
+      // la cabecera de «Por subir» y las ajenas, en su grupo
+      // rotulado de la misma sección (P-08: «usuario»).
+      expect(find.text('Resumen y detalle'), findsNothing);
+      expect(find.text('Por subir · 3'), findsOneWidget,
+          reason: 'la cifra de cabecera no cambia: total '
+              'global de las 3 vivas del teléfono');
       expect(
-          find.text('3 pendientes · 1 tuyas · 2 de otros'),
+          find.text('De otro usuario en este teléfono · 2'),
           findsOneWidget,
-          reason: 'la cifra de cabecera no cambia (total '
-              'global) y el desglose nace junto a ella');
+          reason: 'el desglose por autor vive en el grupo '
+              'rotulado de «Por subir»');
       // 1.30 (D2): scrollUntilVisible ya no sirve aquí —
       // las DOS ops de Duany llevan la misma etiqueta y su
       // buscador exige exactamente una coincidencia (con el
