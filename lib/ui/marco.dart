@@ -744,8 +744,13 @@ class _DestinoGrafito extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadio.xl),
         child: Padding(
+          // 1.54 (banco 1.53, H6): el relleno horizontal de la
+          // celda baja a 2 y el de la pastilla a xs — sin tocar
+          // la tipografía ni volver al scaleDown, «Mostrador»
+          // gana el ancho que le faltaba a 360 dp y cabe en
+          // una línea. El vertical no cambia.
           padding: const EdgeInsets.symmetric(
-              horizontal: AppEspacio.xs, vertical: AppEspacio.sm),
+              horizontal: 2, vertical: AppEspacio.sm),
           child: AnimatedContainer(
             // 1.39 (G14-01): nunca cero — suelo de 1 ms.
             duration: AppMovimiento.resueltaPor(reducido, AppMovimiento.corta),
@@ -755,7 +760,7 @@ class _DestinoGrafito extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadio.lg),
             ),
             padding: const EdgeInsets.symmetric(
-                horizontal: AppEspacio.sm, vertical: AppEspacio.xs),
+                horizontal: AppEspacio.xs, vertical: AppEspacio.xs),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
