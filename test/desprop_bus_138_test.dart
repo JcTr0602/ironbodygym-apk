@@ -239,13 +239,20 @@ void main() {
     final enTarjeta = find.ancestor(
         of: find.text('Centro de sincronización'),
         matching: find.byType(Tarjeta));
-    if (avisos != null && avisos.isEmpty) {
-      expect(enTarjeta, findsNothing,
-          reason: 'sin avisos y todo al día: fila simple');
-    } else {
-      expect(enTarjeta, findsOneWidget,
-          reason: 'con avisos de vigilancia: tarjeta');
-    }
+    // 1.54 Diferencial (adjudicación de Jarvis, 2026-12-23):
+    // manda F2F-18 (110-16: la puerta vive en UN solo
+    // contenedor Tarjeta «haya avisos o no») sobre la
+    // degradación a fila simple de DES-BU-04, que el código
+    // no implementa en NINGÚN árbol (base y punta envuelven
+    // la puerta siempre en Tarjeta). La rama vieja del pin
+    // solo fallaba cuando evaluarVigilanciaSync() devolvía
+    // [] en esa corrida: pin contradictorio con el contrato
+    // vigente, repinado a tarjeta siempre. La variable
+    // `avisos` se conserva como diagnóstico de la corrida.
+    expect(avisos, isNotNull,
+        reason: 'la evaluación de vigilancia respondió');
+    expect(enTarjeta, findsOneWidget,
+        reason: 'F2F-18: la puerta es Tarjeta haya avisos o no');
     expect(tester.takeException(), isNull);
   });
 
